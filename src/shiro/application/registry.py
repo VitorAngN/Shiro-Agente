@@ -99,6 +99,12 @@ class ToolRegistry:
         self._definitions = None
         self._by_groups.clear()
 
+    def unregister(self, name: str) -> None:
+        """Tira uma ferramenta (ex.: uma ação aprendida que foi esquecida)."""
+        self._tools.pop(name, None)
+        self._definitions = None
+        self._by_groups.clear()
+
     def get(self, name: str) -> Tool | None:
         return self._tools.get(name)
 

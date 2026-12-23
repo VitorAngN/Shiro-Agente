@@ -9,6 +9,7 @@ passo seguinte, como a API exige.
 from __future__ import annotations
 
 import base64
+import re
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -26,9 +27,24 @@ from shiro.domain.models import (
     ToolDefinition,
     Usage,
 )
-from shiro.domain.ports import LLMError
+from shiro.domain.ports import LLMError, LLMQuotaError
 
 _ERRORS = (errors.APIError, httpx.HTTPError, OSError, ValueError)
+
+
+_RETRY = re.compile(r"retry(?:Delay|\s+in)\W+(\d+(?:\.\d+)?)\s*s", re.IGNORECASE)
+_HOUR = 3600.0
+
+
+def _failure(model: str, exc: Exception) -> LLMError:
+    """Erro da API como ``LLMError``; cota estourada (429) diz quando tentar de novo."""
+    text = f"Gemini ({model}): {exc}"
+    if not isinstance(exc, errors.APIError) or exc.code != 429:
+        return LLMError(text)
+    if "perday" in text.casefold().replace(" ", ""):
+        return LLMQuotaError(text, _HOUR)  # cota do dia: tenta de hora em hora
+    wait = _RETRY.search(text)
+    return LLMQuotaError(text, float(wait[1]) if wait else None)
 
 
 @dataclass(frozen=True)
@@ -75,8 +91,7 @@ class GeminiProvider:
                 model=self._model, contents=to_gemini_contents(request.messages), config=config
             )
         except _ERRORS as exc:
-            msg = f"Gemini ({self._model}): {exc}"
-            raise LLMError(msg) from exc
+            raise _failure(self._model, exc) from exc
         latency_ms = round((time.perf_counter() - started) * 1000)
         return from_gemini(response, model=self._model, latency_ms=latency_ms)
 
@@ -95,8 +110,7 @@ class GeminiProvider:
                 model=self._model, contents=query, config=config
             )
         except _ERRORS as exc:
-            msg = f"Gemini ({self._model}): {exc}"
-            raise LLMError(msg) from exc
+            raise _failure(self._model, exc) from exc
         sources: list[tuple[str, str]] = []
         candidates = response.candidates or []
         metadata = candidates[0].grounding_metadata if candidates else None
@@ -137,8 +151,7 @@ class GeminiProvider:
                 model=self._model, contents=contents, config=config
             )
         except _ERRORS as exc:
-            msg = f"Gemini ({self._model}): {exc}"
-            raise LLMError(msg) from exc
+            raise _failure(self._model, exc) from exc
         usage = response.usage_metadata
         return (
             (response.text or "").strip(),

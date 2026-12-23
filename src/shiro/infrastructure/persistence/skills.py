@@ -15,7 +15,7 @@ class SqliteSkillStore:
 
     async def all(self) -> list[Skill]:
         async with self._db.connection.execute(
-            "SELECT name, description, steps, created_at FROM skill ORDER BY name"
+            "SELECT name, description, steps, created_at, status, source FROM skill ORDER BY name"
         ) as cursor:
             rows = await cursor.fetchall()
         return [
@@ -24,6 +24,8 @@ class SqliteSkillStore:
                 row[1],
                 tuple(SkillStep(step["tool"], step.get("args", {})) for step in json.loads(row[2])),
                 datetime.fromisoformat(row[3]),
+                row[4],
+                row[5],
             )
             for row in rows
         ]
@@ -33,10 +35,19 @@ class SqliteSkillStore:
             [{"tool": s.tool, "args": s.args} for s in skill.steps], ensure_ascii=False
         )
         await self._db.connection.execute(
-            "INSERT INTO skill (name, description, steps, created_at) VALUES (?, ?, ?, ?)"
+            "INSERT INTO skill (name, description, steps, created_at, status, source)"
+            " VALUES (?, ?, ?, ?, ?, ?)"
             " ON CONFLICT (name) DO UPDATE SET description = excluded.description,"
-            " steps = excluded.steps, created_at = excluded.created_at",
-            (skill.name, skill.description, steps, skill.created_at.isoformat()),
+            " steps = excluded.steps, created_at = excluded.created_at,"
+            " status = excluded.status, source = excluded.source",
+            (
+                skill.name,
+                skill.description,
+                steps,
+                skill.created_at.isoformat(),
+                skill.status,
+                skill.source,
+            ),
         )
         await self._db.connection.commit()
 

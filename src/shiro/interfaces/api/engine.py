@@ -12,6 +12,7 @@ import contextlib
 import io
 import json
 import logging
+import re
 import socket
 import sys
 import time
@@ -29,6 +30,7 @@ from shiro.bootstrap.app import App
 from shiro.domain.devices.models import Device
 from shiro.domain.events import BackgroundNotice, TurnFinished, TurnProgress, TurnStarted
 from shiro.domain.models import AgentResult, DecisionKind
+from shiro.domain.text import normalize
 from shiro.interfaces.api.devices import create_device_api
 from shiro.interfaces.api.server import _server_class  # pyright: ignore[reportPrivateUsage]
 from shiro.interfaces.voice.session import Phase, VoiceSession
@@ -82,6 +84,22 @@ class _Quiet(io.StringIO):
 
     def write(self, text: str) -> int:
         return len(text)
+
+
+_LONG_SPEECH = 200  # letras que faltam: acima disso é leitura, não uma resposta curta
+_STOP_ONLY = re.compile(
+    r"^(?:pode\s+)?(?:para|pare|parar|pausa|pause|pausar|chega|silencio|quieta|espera|stop|cala)"
+    r"(?:\s+(?:de\s+(?:ler|falar)|a\s+leitura|a\s+boca|ai|um pouco|por favor|por aqui))*$"
+)
+
+
+def is_echo(heard: str, speech: str) -> bool:
+    """O que o microfone ouviu é um pedaço da fala dela mesma?"""
+    words = normalize(heard).split()
+    if len(words) < 2:
+        return False
+    said = set(normalize(speech).split())
+    return sum(word in said for word in words) / len(words) >= 0.75
 
 
 _DICTATION_SILENCES = 3  # tantas escutas seguidas sem fala encerram o ditado
@@ -208,6 +226,7 @@ class VoiceBox:
                 name=settings.general.assistant_name,
                 volume=voice.tts.volume,
                 out=_Quiet(),
+                on_cut=self._app.keep_unread,
             )
         return self._session
 
@@ -276,7 +295,7 @@ class VoiceBox:
         )
         del self.history[:-50]
         self.activity.set("speaking", "respondendo")
-        await session.say(result.text)
+        await session.answer(result)
         await self._dictate(session)
         self.activity.idle()
         return result
@@ -383,16 +402,31 @@ class VoiceBox:
     def wake(self) -> None:
         """Ouviu só o nome ("Shiro"): bipe e escuta o pedido; se estiver falando, para."""
         if self._speaking() and self._session is not None:
-            self._session.interrupt()
+            # No meio de uma leitura, o nome sozinho quase sempre é o som da própria voz
+            # dela ou da TV: só "Shiro, para" (ou outro pedido) interrompe.
+            if len(self._session.unsaid) < _LONG_SPEECH:
+                self._session.interrupt()
             return
         asyncio.get_running_loop().create_task(self._after_name(None))
 
     def command(self, text: str) -> None:
-        """Ouviu o nome junto do pedido ("Shiro, abre a Steam"); falando, só para."""
+        """Ouviu o nome junto do pedido ("Shiro, abre a Steam"); falando, para e atende."""
         if self._speaking() and self._session is not None:
-            self._session.interrupt()  # "Shiro, para" no meio de uma leitura longa
+            if is_echo(text, self._session.speech):
+                return  # o microfone pegou a própria fala dela
+            self._session.interrupt()
+            if not _STOP_ONLY.match(normalize(text)):
+                asyncio.get_running_loop().create_task(self._after_speech(text))
             return
         asyncio.get_running_loop().create_task(self._after_name(text))
+
+    async def _after_speech(self, text: str) -> None:
+        """O pedido que interrompeu a fala, assim que ela termina de parar."""
+        for _ in range(50):
+            if not self._busy.locked():
+                await self._after_name(text)
+                return
+            await asyncio.sleep(0.1)
 
     async def _after_name(self, text: str | None) -> None:
         if self._busy.locked():

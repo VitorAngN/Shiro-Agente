@@ -7,6 +7,7 @@ com o modelo local é melhor do que esperar a janela do limite abrir.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from collections.abc import Callable, Sequence
@@ -14,10 +15,12 @@ from collections.abc import Callable, Sequence
 from pydantic import BaseModel, ConfigDict, Field
 
 from shiro.domain.models import CompletionRequest, CompletionResponse
-from shiro.domain.ports import LLMError, LLMProvider, UsageLedger
+from shiro.domain.ports import LLMError, LLMProvider, LLMQuotaError, UsageLedger
 from shiro.structures.window import SlidingWindow
 
 log = logging.getLogger(__name__)
+
+_QUOTA_REST_S = 900.0  # sem hora marcada para voltar: tenta de novo em 15 minutos
 
 
 class CloudLimits(BaseModel):
@@ -60,6 +63,12 @@ class GuardedProvider:
     def model(self) -> str:
         return self._inner.model
 
+    def __getattr__(self, attribute: str) -> float:
+        # O prazo próprio do provedor de terminal continua visível para a fila.
+        if attribute == "timeout_s":
+            return float(getattr(self._inner, "timeout_s"))  # noqa: B009
+        raise AttributeError(attribute)
+
     async def complete(self, request: CompletionRequest) -> CompletionResponse:
         await self.reserve()
         response = await self._inner.complete(request)
@@ -93,14 +102,36 @@ class GuardedProvider:
 
 
 class FallbackProvider:
-    """Tenta cada provedor em ordem até um responder."""
+    """Tenta cada provedor em ordem até um responder.
 
-    def __init__(self, providers: Sequence[LLMProvider]) -> None:
+    Quem avisa que a cota acabou fica de fora até a hora de tentar de novo, e o pedido
+    já vai direto para o próximo (ADR-0028). ``timeout_s`` vale para cada provedor; os de
+    terminal têm um prazo próprio, maior.
+    """
+
+    def __init__(
+        self,
+        providers: Sequence[LLMProvider],
+        *,
+        timeout_s: float = 20.0,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         if not providers:
             msg = "a cadeia de fallback precisa de ao menos um provedor"
             raise ValueError(msg)
         self._providers = tuple(providers)
         self._last = self._providers[0]
+        self._timeout_s = timeout_s
+        self._clock = clock
+        self._resting: dict[int, float] = {}  # posição na fila → quando volta
+
+    @property
+    def patience_s(self) -> float:
+        """Quanto a fila inteira pode levar (o agente não desiste antes disso)."""
+        return sum(self._limit(provider) for provider in self._providers)
+
+    def _limit(self, provider: LLMProvider) -> float:
+        return float(getattr(provider, "timeout_s", self._timeout_s))
 
     @property
     def name(self) -> str:
@@ -112,10 +143,21 @@ class FallbackProvider:
 
     async def complete(self, request: CompletionRequest) -> CompletionResponse:
         errors: list[str] = []
-        for provider in self._providers:
+        for index, provider in enumerate(self._providers):
+            if self._resting.get(index, 0.0) > self._clock():
+                errors.append(f"{provider.name}: cota esgotada, aguardando")
+                continue
             try:
-                response = await provider.complete(request)
+                async with asyncio.timeout(self._limit(provider)):
+                    response = await provider.complete(request)
+            except TimeoutError:
+                log.warning("provedor %s demorou demais", provider.name)
+                errors.append(f"{provider.name}: demorou demais")
+                continue
             except LLMError as exc:
+                if isinstance(exc, LLMQuotaError):
+                    rest = exc.resume_in_s if exc.resume_in_s is not None else _QUOTA_REST_S
+                    self._resting[index] = self._clock() + rest
                 log.warning("provedor %s falhou: %s", provider.name, exc)
                 errors.append(str(exc))
                 continue

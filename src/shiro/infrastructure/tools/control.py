@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import difflib
 import re
+import time
 import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -640,11 +641,17 @@ class ReadAloudArgs(Args):
     unit: Unit | None = Field(
         default=None, description="Ler a página inteira ou um parágrafo por vez (fica valendo)"
     )
+    from_paragraph: int | None = Field(
+        default=None, ge=1, le=200, description="Começa neste parágrafo da página (1 = primeiro)"
+    )
     translate_to: str | None = Field(
         default=None,
         max_length=40,
-        description="Idioma para traduzir antes de ler (ex.: português). Vazio = como está; "
-        "ao continuar, segue no idioma que estava.",
+        description="Idioma para traduzir antes de ler (ex.: português). Fica valendo nas "
+        "próximas leituras; vazio = o que já estava.",
+    )
+    original: bool = Field(
+        default=False, description="Para de traduzir: lê na língua em que o texto está"
     )
     page_key: str | None = Field(
         default=None,
@@ -672,6 +679,24 @@ class ReadingMemory:
         self.language: str | None = None
         self.page_key = "pagedown"
         self.unit: Unit = "pagina"
+        self.pending = ""  # o que faltou falar quando a leitura foi interrompida
+        self._touched: float | None = None
+
+    def touch(self) -> None:
+        self._touched = time.monotonic()
+
+    def recent(self, seconds: float = 1800.0) -> bool:
+        """Há uma leitura em andamento? ("continua" sozinho pode ser dela ou da música.)"""
+        return (
+            self.current is not None
+            and self._touched is not None
+            and time.monotonic() - self._touched < seconds
+        )
+
+    def cut(self, unsaid: str) -> None:
+        """A fala parou no meio: "continua" retoma da frase interrompida."""
+        self.pending = unsaid
+        self.touch()
 
     @property
     def current(self) -> str | None:
@@ -691,14 +716,18 @@ class ReadingMemory:
         self.paragraph = 0
 
     def start_over(self) -> None:
+        """Leitura nova. O idioma continua valendo; o modo parágrafo, não."""
         self.pages.clear()
         self.position = -1
         self.paragraph = 0
-        self.language = None
+        self.pending = ""
+        self.unit = "pagina"
 
     def piece(self) -> str:
         """O que falar agora: a página inteira ou o parágrafo da vez."""
         if self.unit == "pagina":
+            if self.paragraph > 0:  # "a partir do terceiro parágrafo"
+                return "\n\n".join(self.paragraphs[self.paragraph :])
             return self.current or ""
         paragraphs = self.paragraphs
         if not paragraphs:
@@ -755,6 +784,7 @@ class ReadAloudTool:
         await asyncio.sleep(0.8)  # o leitor desenha a página nova
 
     def _say(self) -> ToolResult:
+        self.memory.touch()
         piece = self.memory.piece()
         if not piece:
             return ToolResult.failure("Não achei texto para ler na tela.")
@@ -786,6 +816,19 @@ class ReadAloudTool:
             return self._say()
         return await self._read_screen()
 
+    async def _from_paragraph(self, number: int) -> ToolResult:
+        memory = self.memory
+        if memory.current is None:
+            read = await self._read_screen()
+            if not read.ok:
+                return read
+        total = len(memory.paragraphs)
+        if number > total:
+            many = "um parágrafo só" if total == 1 else f"{total} parágrafos"
+            return ToolResult.failure(f"Esta página tem {many}.")
+        memory.paragraph = number - 1
+        return self._say()
+
     async def run(self, args: BaseModel, ctx: ToolContext) -> ToolResult:
         parsed = expect(args, ReadAloudArgs)
         memory = self.memory
@@ -796,8 +839,21 @@ class ReadAloudTool:
             or parsed.advance
             or parsed.back
         )
+        if parsed.advance and memory.pending and not parsed.unit and not parsed.translate_to:
+            piece, memory.pending = memory.pending, ""
+            memory.touch()
+            return ToolResult.success(piece, say=piece)
+        memory.pending = ""
+        jump = parsed.from_paragraph
+        if jump is not None and not continuing and memory.recent(600) and not parsed.original:
+            continuing = parsed.translate_to in (None, memory.language)  # a mesma página
         if not continuing:
             memory.start_over()
+        if parsed.original and memory.language is not None:
+            memory.language = None
+            if continuing:
+                memory.start_over()
+                continuing = parsed.next_page or parsed.previous_page
         if parsed.page_key:
             memory.page_key = parsed.page_key
         if parsed.unit:
@@ -805,10 +861,13 @@ class ReadAloudTool:
         if parsed.translate_to and parsed.translate_to != memory.language:
             memory.language = parsed.translate_to
             if continuing:  # mudou o idioma no meio: o que estava na memória não serve
+                unit = memory.unit
                 memory.start_over()
-                memory.language = parsed.translate_to
+                memory.unit = unit
                 continuing = parsed.next_page or parsed.previous_page
 
+        if jump is not None:
+            return await self._from_paragraph(jump)
         if parsed.again and memory.current is not None:
             return self._say()
         if parsed.advance and memory.current is not None:

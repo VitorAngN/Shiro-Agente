@@ -27,6 +27,14 @@ class LLMError(Exception):
     """O provedor de LLM falhou (rede, servidor fora do ar, resposta inválida)."""
 
 
+class LLMQuotaError(LLMError):
+    """A cota acabou. ``resume_in_s``: quando vale tentar de novo, se o provedor disser."""
+
+    def __init__(self, message: str, resume_in_s: float | None = None) -> None:
+        super().__init__(message)
+        self.resume_in_s = resume_in_s
+
+
 class LLMProvider(Protocol):
     @property
     def name(self) -> str: ...

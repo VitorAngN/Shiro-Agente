@@ -48,6 +48,8 @@ def isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Pa
             monkeypatch.delenv(key)
     monkeypatch.setenv("SHIRO_CONFIG", str(tmp_path / "config" / "shiro.toml"))
     monkeypatch.setenv("SHIRO_DATA_DIR", str(tmp_path / "data"))
+    # Um Claude Code instalado nesta máquina não entra na fila dos testes.
+    monkeypatch.setattr("shiro.bootstrap.llm.find_program", lambda _command: None)
     previous = keyring.get_keyring()
     keyring.set_keyring(MemoryKeyring())
     yield tmp_path

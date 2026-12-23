@@ -6,6 +6,7 @@ from collections.abc import Awaitable, Callable
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from shiro.application.skills.learning import SkillTeacher
 from shiro.application.skills.service import Skills, StepCheck, StepWords, steps_preview
 from shiro.domain.models import RiskLevel, ToolResult
 from shiro.domain.ports import Tool, ToolContext, ToolSpec
@@ -38,6 +39,18 @@ class SkillNameArgs(_Args):
 
 class NoArgs(_Args):
     pass
+
+
+class LearnSkillArgs(_Args):
+    request: str = Field(
+        min_length=3, max_length=600, description="O que aprender a fazer, com os detalhes ditos"
+    )
+
+
+class ApproveSkillArgs(_Args):
+    name: str = Field(
+        default="", max_length=80, description="Nome da habilidade; vazio = a última aprendida"
+    )
 
 
 class CreateSkillTool:
@@ -105,7 +118,68 @@ class _SimpleTool:
         return await self._action(args)
 
 
-def skill_tools(skills: Skills, check: StepCheck, words: StepWords, catalog: str) -> list[Tool]:
+class ApproveSkillTool:
+    """Mostra os passos e liga a habilidade: é a aprovação de uma vez só (sempre confirma)."""
+
+    spec = ToolSpec(
+        name="approve_skill",
+        description="Aprova uma habilidade aprendida que está esperando, quando o usuário pedir.",
+        args_model=ApproveSkillArgs,
+        risk=RiskLevel.R1,
+        confirm=True,
+        timeout_s=60.0,
+        group="skills",
+    )
+
+    def __init__(self, teacher: SkillTeacher) -> None:
+        self._teacher = teacher
+
+    def _skill(self, args: BaseModel) -> Skill | None:
+        return self._teacher.candidate(ApproveSkillArgs.model_validate(args.model_dump()).name)
+
+    def problem(self, args: BaseModel) -> str | None:
+        found = self._skill(args)
+        return None if found else "Não achei nenhuma habilidade esperando aprovação."
+
+    def describe(self, args: BaseModel) -> str:
+        skill = self._skill(args)
+        if skill is None:
+            return "aprovar uma habilidade"
+        return f"ativar a habilidade “{skill.name}”: {self._teacher.preview(skill)}"
+
+    async def run(self, args: BaseModel, ctx: ToolContext) -> ToolResult:
+        return await self._teacher.approve(ApproveSkillArgs.model_validate(args.model_dump()).name)
+
+
+def teaching_tools(teacher: SkillTeacher) -> list[Tool]:
+    learn_spec = ToolSpec(
+        name="learn_skill",
+        description=(
+            "Aprende, com outra IA e em segundo plano, a fazer algo que você ainda não sabe e "
+            "que as suas ferramentas não resolvem direto."
+        ),
+        args_model=LearnSkillArgs,
+        risk=RiskLevel.R1,
+        external=True,
+        group="skills",
+    )
+
+    async def learn(args: BaseModel) -> ToolResult:
+        return teacher.start(LearnSkillArgs.model_validate(args.model_dump()).request)
+
+    return [
+        _SimpleTool(learn_spec, "aprender isso com outra IA", learn),
+        ApproveSkillTool(teacher),
+    ]
+
+
+def skill_tools(
+    skills: Skills,
+    check: StepCheck,
+    words: StepWords,
+    catalog: str,
+    forget_with: Callable[[str], Awaitable[ToolResult]] | None = None,
+) -> list[Tool]:
     list_spec = ToolSpec(
         name="list_skills",
         description="Lista as habilidades que você aprendeu e os passos de cada uma.",
@@ -122,7 +196,8 @@ def skill_tools(skills: Skills, check: StepCheck, words: StepWords, catalog: str
     )
 
     async def forget(args: BaseModel) -> ToolResult:
-        return await skills.forget(SkillNameArgs.model_validate(args.model_dump()).name)
+        name = SkillNameArgs.model_validate(args.model_dump()).name
+        return await (forget_with or skills.forget)(name)
 
     async def list_all(_args: BaseModel) -> ToolResult:
         return skills.describe(words)

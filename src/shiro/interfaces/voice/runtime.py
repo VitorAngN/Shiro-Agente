@@ -358,6 +358,7 @@ async def build_voice_runtime(
         out=out,
         follow_up_s=voice.wake_word.follow_up_window_s if wake_enabled(settings) else 0.0,
         on_phase=on_phase,
+        on_cut=app.keep_unread,
     )
     confirmation.attach(session)
     voice_notifier.attach(session)

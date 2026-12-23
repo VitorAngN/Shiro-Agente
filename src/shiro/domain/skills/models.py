@@ -19,6 +19,11 @@ MAX_STEPS = 12
 MAX_SKILLS = 200
 MAX_NAME_WORDS = 8
 
+ACTIVE = "ativa"
+WAITING = "aguardando"
+PAUSED = "pausada"
+STATUSES = (ACTIVE, WAITING, PAUSED)
+
 
 @dataclass(frozen=True)
 class SkillStep:
@@ -36,6 +41,8 @@ class Skill:
     description: str
     steps: tuple[SkillStep, ...]
     created_at: datetime
+    status: str = ACTIVE
+    source: str = "shiro"  # quem montou os passos
 
     @property
     def has_slot(self) -> bool:

@@ -25,7 +25,7 @@ from shiro.application.agent.context import ContextBuilder
 from shiro.application.agent.loop import AgentLimits, AgentLoop
 from shiro.application.agent.router import IntentRouter
 from shiro.application.bus import EventBus
-from shiro.application.control.rules import SiteRules, dictation_rule, reading_rule
+from shiro.application.control.rules import OngoingReading, SiteRules, dictation_rule, reading_rule
 from shiro.application.learning.rules import LearningRules
 from shiro.application.learning.service import Lessons
 from shiro.application.learning.tools import learning_tools
@@ -35,18 +35,18 @@ from shiro.application.memory.tools import memory_tools
 from shiro.application.registry import ToolRegistry
 from shiro.application.routines import ListRoutinesTool, Routine, RoutineRules, load_routines
 from shiro.application.scheduler import Scheduler
-from shiro.application.skills.service import Skills
-from shiro.application.skills.tools import skill_tools
+from shiro.application.skills.learning import Ask, SkillTeacher, learning_rule
 from shiro.application.voice.dictation import Dictation
 from shiro.application.watch.service import Steps, Waits
 from shiro.application.watch.tools import wait_tools
 from shiro.bootstrap.llm import (
     build_cloud_llm,
     build_local_llm,
+    build_teacher,
     build_vision,
     build_web_searcher,
 )
-from shiro.bootstrap.skills import step_catalog, step_check, step_words
+from shiro.bootstrap.skills import build_skills, step_check
 from shiro.bootstrap.tools import (
     GATE_EXCEPTIONS,
     TOOL_GATES,
@@ -77,7 +77,7 @@ from shiro.infrastructure.persistence.memory import SqliteMemoryStore
 from shiro.infrastructure.persistence.skills import SqliteSkillStore
 from shiro.infrastructure.persistence.usage import SqliteUsageLedger
 from shiro.infrastructure.system.clock import SystemClock
-from shiro.infrastructure.tools.control import screen_watcher
+from shiro.infrastructure.tools.control import ReadAloudTool, ReadingMemory, screen_watcher
 from shiro.infrastructure.tools.files import AllowedFolders, Trash, file_tools
 from shiro.infrastructure.tools.system import PsutilProbe, SystemProbe
 from shiro.infrastructure.tools.web import WebSearchTool
@@ -110,10 +110,17 @@ class App:
     bus: EventBus | None = None
     dictation: Dictation | None = None
     waits: Waits | None = None
+    teacher: SkillTeacher | None = None
+    reading: ReadingMemory | None = None
     routines: dict[str, Routine] = field(default_factory=dict[str, Routine])
     problems: list[str] = field(default_factory=list[str])
     """Avisos da montagem (rotina inválida etc.), para a CLI e a bandeja mostrarem."""
     _closers: list[Closer] = field(default_factory=list[Closer])
+
+    def keep_unread(self, result: AgentResult, unsaid: str) -> None:
+        """A leitura em voz alta foi interrompida: guarda o que faltou para "continua"."""
+        if self.reading is not None and any(c.call.name == "read_aloud" for c in result.calls):
+            self.reading.cut(unsaid)
 
     def start_background(self) -> None:
         """Liga o agendador de avisos e lembretes e esvazia a lixeira vencida."""
@@ -141,6 +148,7 @@ async def build_app(
     desktop: Desktop | None = None,
     local_llm: LLMProvider | None = None,
     cloud_llm: LLMProvider | None = None,
+    teacher: Ask | None = None,
     http: httpx.AsyncClient | None = None,
     probe: SystemProbe | None = None,
     notifier: Notifier | None = None,
@@ -247,11 +255,19 @@ async def build_app(
     if desktop.control is not None and settings.policy.pc_control:
         for wait_tool in wait_tools(waits, step_check(registry)):
             registry.register(wait_tool)
-    skills = Skills(SqliteSkillStore(database), clock)
-    await skills.load()
-    catalog = step_catalog(registry)  # antes das ferramentas de habilidade entrarem
-    for skill_tool in skill_tools(skills, step_check(registry), step_words(registry), catalog):
-        registry.register(skill_tool)
+    skill_set = await build_skills(
+        settings.skills,
+        registry=registry,
+        database_store=SqliteSkillStore(database),
+        clock=clock,
+        data_dir=data_dir,
+        ask=teacher or build_teacher(settings, SqliteUsageLedger(database)),
+        notify=notify,
+    )
+    skills = skill_set.skills
+    problems += skill_set.problems
+    if skill_set.teacher is not None:
+        closers.append(skill_set.teacher.aclose)
     for group, keywords in TOOL_GATES.items():
         registry.gate(group, keywords)
     registry.except_phrases(GATE_EXCEPTIONS)
@@ -261,6 +277,8 @@ async def build_app(
         log.warning(problem)
     problems += routine_problems
     agent_settings = settings.agent
+    reader = registry.get("read_aloud")
+    reading = reader.memory if isinstance(reader, ReadAloudTool) else None
     router = IntentRouter(
         apps=app_aliases(settings),
         cloud_triggers=settings.router.cloud_triggers,
@@ -277,7 +295,12 @@ async def build_app(
                 else ()
             ),
         ),
-        teaching=(LearningRules(), skills.match),
+        teaching=(
+            LearningRules(),
+            *((OngoingReading(reading.recent),) if reading is not None else ()),
+            *((learning_rule,) if skill_set.teacher is not None else ()),
+            skills.match,
+        ),
         expand=lessons.expand,
     )
     agent = AgentLoop(
@@ -323,6 +346,8 @@ async def build_app(
         bus=bus,
         dictation=dictation,
         waits=waits,
+        teacher=skill_set.teacher,
+        reading=reading,
         routines=routines,
         problems=problems,
         _closers=closers,

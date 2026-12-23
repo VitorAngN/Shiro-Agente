@@ -275,7 +275,7 @@ from typing import AsyncIterator, Protocol
 from pydantic import BaseModel
 
 class LLMProvider(Protocol):
-    name: str                       # "ollama", "gemini", "anthropic", "openai"
+    name: str                       # "ollama", "gemini", "claude_code", "grok_build"
     supports_tools: bool
     async def complete(self, req: CompletionRequest) -> CompletionResponse: ...
     def stream(self, req: CompletionRequest) -> AsyncIterator[CompletionChunk]: ...

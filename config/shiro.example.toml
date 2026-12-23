@@ -32,12 +32,22 @@ keep_alive = "30m"         # descarrega o modelo da GPU após inatividade (ADR-0
 enabled = true
 provider = "gemini"
 model = "gemini-3.5-flash-lite"
-fallback = []              # adaptadores Anthropic e OpenAI ainda não implementados
+fallback = ["claude_code"]  # quem assume sem cota: "claude_code", "grok_build" (só se instalados)
 rpm_limit = 15             # ajustar ao limite real mostrado no AI Studio
 daily_request_limit = 200  # acima disso, volta para o modelo local até o dia seguinte (UTC)
 daily_budget_usd = 0.50    # idem, pelo custo estimado
 price_input_per_mtok = 0.0 # US$ por milhão de tokens; 0 no plano gratuito
 price_output_per_mtok = 0.0
+
+[llm.cloud.claude_code]    # Claude Code no terminal, com o login da sua assinatura (ADR-0028)
+command = "claude"
+model = "sonnet"           # vazio = o modelo padrão do programa
+timeout_s = 60
+daily_request_limit = 100
+
+[llm.cloud.grok_build]     # Grok Build (pede SuperGrok ou X Premium+): inclua em fallback para usar
+command = "grok"
+model = ""
 
 [voice]
 enabled = true
@@ -141,6 +151,13 @@ enabled = true
 embedding_model = "Xenova/paraphrase-multilingual-MiniLM-L12-v2"   # ONNX na CPU (113 MB); "shiro setup"
 embedding_file = "onnx/model_int8.onnx"
 max_in_context = 3         # quantas memórias relevantes entram em cada pedido
+
+[skills]                   # habilidades (ADR-0025) e aprender com outra IA (ADR-0028)
+vault = ""                 # pasta do cofre do Obsidian, "auto" (se houver um só) ou vazio = banco local
+folder = "Shiro"           # pasta criada dentro do cofre: Shiro/Skills e Shiro/Pedidos
+teachers = ["claude_code", "gemini"]   # quem ensina, em ordem
+teacher_timeout_s = 240
+auto_activate = false      # true: código novo que passar nos testes vale sem perguntar
 
 [retention]
 messages_days = 90

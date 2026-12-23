@@ -2,10 +2,18 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
-from shiro.domain.models import CompletionRequest, Message, Role, ToolDefinition
-from shiro.domain.ports import LLMError
+from shiro.domain.models import (
+    CompletionRequest,
+    CompletionResponse,
+    Message,
+    Role,
+    ToolDefinition,
+)
+from shiro.domain.ports import LLMError, LLMQuotaError
 from shiro.infrastructure.llm.guard import CloudLimits, FallbackProvider, GuardedProvider
 from tests.fakes.agent import FakeProvider, reply
 
@@ -93,3 +101,31 @@ async def test_fallback_chain() -> None:
         await everyone_down.complete(REQUEST)
     with pytest.raises(ValueError, match="ao menos um"):
         FallbackProvider([])
+
+
+async def test_provider_without_quota_rests_and_comes_back() -> None:
+    now = [0.0]
+    first = FakeProvider([LLMQuotaError("cota", 60.0), reply("a de novo")], name="a")
+    second = FakeProvider([reply("b1"), reply("b2")], name="b")
+    chain = FallbackProvider([first, second], clock=lambda: now[0])
+
+    assert (await chain.complete(REQUEST)).text == "b1"
+    now[0] = 30.0
+    assert (await chain.complete(REQUEST)).text == "b2"
+    assert len(first.requests) == 1  # nem tentou: ainda sem cota
+    now[0] = 61.0
+    assert (await chain.complete(REQUEST)).text == "a de novo"
+
+
+async def test_slow_provider_gives_the_turn_to_the_next() -> None:
+    class Slow(FakeProvider):
+        timeout_s = 0.01
+
+        async def complete(self, request: CompletionRequest) -> CompletionResponse:
+            await asyncio.sleep(5)
+            return reply("tarde")
+
+    guard = GuardedProvider(Slow([]), limits=CloudLimits(), ledger=MemoryLedger())
+    chain = FallbackProvider([guard, FakeProvider([reply("rápido")])], timeout_s=7)
+    assert chain.patience_s == pytest.approx(7.01)
+    assert (await chain.complete(REQUEST)).text == "rápido"

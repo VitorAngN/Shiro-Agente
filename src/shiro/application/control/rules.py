@@ -11,7 +11,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from shiro.domain.text import normalize, similarity, sound_key
+from shiro.domain.text import normalize, parse_number, similarity, sound_key
 
 type Calls = list[tuple[str, dict[str, object]]]
 
@@ -210,7 +210,8 @@ _READ = re.compile(
     r"(?:\s+(?P<what>(?:a|o|essa|esse|esta|este|isso|isto)(?:\s+(?:proxima|seguinte))?"
     r"(?:\s+(?:pagina|texto|tela|livro|capitulo|trecho|paragrafo))?))?"
     r"(?:\s+(?:da|na)\s+tela)?(?:\s+(?:pra|para)\s+mim)?"
-    r"(?:\s+(?:traduzid[oa]|em)\s+(?:(?:pra|para)\s+)?(?:o\s+)?(?P<lang>portugues|ingles|espanhol))?"
+    r"(?:\s+(?:(?:traduzid[oa]|em)\s+(?:(?:pra|para)\s+)?(?:o\s+)?(?P<lang>portugues|ingles|espanhol)"
+    r"|(?P<orig>(?:no|na|em)\s+(?:lingua\s+|idioma\s+)?original|sem\s+(?:traduzir|traducao))))?"
     + _POLITE
 )
 _NEXT_ONLY = re.compile(
@@ -251,7 +252,11 @@ _READ_BACK = re.compile(
 
 _CONTINUE = re.compile(
     _CALL + r"(?:(?:pode\s+)?(?:continua|continue|continuar|segue|siga|prossiga|prossegue)"
-    r"(?:\s+(?:a\s+)?(?:lendo|ler|leitura))?"
+    r"(?:\s+(?:a\s+)?(?:lendo|ler|leitura))?(?:\s+(?:(?:de|da)\s+onde\s+(?:voce\s+|vc\s+)?"
+    r"(?:parou|estava|tava)|dai|do ponto (?:em )?que parou))?"
+    r"|(?:(?:volta|volte|retoma|retome|le|leia)\s+(?:a\s+(?:ler|leitura)\s+)?"
+    r"(?:de|da|pra|para)\s+onde\s+(?:voce\s+|vc\s+)?(?:parou|estava|tava)"
+    r"|(?:retoma|retome)\s+a\s+leitura)"
     r"|(?:(?:le|leia|ler|lê)\s+(?:o\s+)?)?proximo(?:\s+paragrafo)?)" + _POLITE
 )
 _PARAGRAPH_BACK = re.compile(
@@ -261,13 +266,61 @@ _PARAGRAPH_BACK = re.compile(
 _READ_VERB = re.compile(r"\b(?:le|leia|ler|lendo|lê)\b")
 
 
+_ORIGINAL = re.compile(
+    r"\b(?:no|na|em)\s+(?:lingua\s+|idioma\s+|texto\s+)?original\b|\bsem\s+(?:traduzir|traducao)\b"
+    r"|\bpar[ae]\s+de\s+traduzir\b"
+)
+_ORDINALS = {
+    word: number
+    for number, word in enumerate(
+        [
+            "primeir",
+            "segund",
+            "terceir",
+            "quart",
+            "quint",
+            "sext",
+            "setim",
+            "oitav",
+            "non",
+            "decim",
+        ],
+        start=1,
+    )
+}
+_FROM_PARAGRAPH = re.compile(
+    _CALL + r"(?:pode\s+)?(?:(?:me\s+)?(?:le|leia|ler|continua|continue|comeca|comece|volta|volte"
+    r"|vai|pula|pule|recomeca|recomece)\s+)(?:(?:pra|para)\s+mim\s+)?(?:a\s+ler\s+)?"
+    r"(?P<how>a\s+partir\s+d[oe]|desde\s+o|do|no|pro|para\s+o|pra\s+o|o)\s+"
+    r"(?:(?P<ordinal>[a-z]+)o\s+paragrafo|paragrafo\s+(?:numero\s+)?(?P<number>[a-z0-9 ]+?))"
+    r"(?:\s+(?:em|traduz\w*|sem|no|na)\s+.*)?" + _POLITE
+)
+
+
+def _from_paragraph(command: str) -> dict[str, object] | None:
+    """ "lê a partir do parágrafo 3" lê dali em diante; "lê o parágrafo 3", só ele."""
+    match = _FROM_PARAGRAPH.match(command)
+    if match is None:
+        return None
+    ordinal = match["ordinal"]
+    number = _ORDINALS.get(ordinal) if ordinal else parse_number(match["number"])
+    if number is None or not 1 <= number <= 200:
+        return None
+    args = _reading_extras(command, {})
+    args["from_paragraph"] = number
+    args["unit"] = "paragrafo" if match["how"] == "o" else "pagina"
+    return args
+
+
 def _reading_extras(command: str, args: dict[str, object]) -> dict[str, object]:
     """Modo (parágrafo/página) e tradução ditos junto do pedido de leitura."""
     if re.search(r"\bparagrafo", command):
         args["unit"] = "paragrafo"
     elif re.search(r"\bpagina (?:inteira|toda)\b|\btoda a pagina\b", command):
         args["unit"] = "pagina"
-    if re.search(r"\btraduz", command) or re.search(
+    if _ORIGINAL.search(command):
+        args["original"] = True
+    elif re.search(r"\btraduz", command) or re.search(
         r"\bem (?:portugues|ingles|espanhol)\b", command
     ):
         args.setdefault("translate_to", _target_language(command))
@@ -277,6 +330,8 @@ def _reading_extras(command: str, args: dict[str, object]) -> dict[str, object]:
 def reading_rule(text: str) -> Calls | None:
     """ "lê essa página pra mim", "lê a próxima página", "próxima página": sem o modelo."""
     command = normalize(text)
+    if start := _from_paragraph(command):
+        return [("read_aloud", start)]
     if _CONTINUE.match(command):
         args: dict[str, object] = {"advance": True}
         if "paragrafo" in command:
@@ -294,7 +349,9 @@ def reading_rule(text: str) -> Calls | None:
     translating = re.search(r"\btraduz", command) is not None
     if _READ_WHAT_IS.match(command) or _TRANSLATE_PAGE.match(command):
         args: dict[str, object] = {}
-        if translating:
+        if _ORIGINAL.search(command):
+            args["original"] = True
+        elif translating:
             args["translate_to"] = _target_language(command)
         if re.search(r"\b(?:proxima|seguinte)\b", command):
             args["next_page"] = True
@@ -314,4 +371,26 @@ def reading_rule(text: str) -> Calls | None:
         args["next_page"] = True
     if match["lang"]:
         args["translate_to"] = _LANGS[match["lang"]]
+    if match["orig"]:
+        args["original"] = True
     return [("read_aloud", args)]
+
+
+class OngoingReading:
+    """ "continua", "para de traduzir": com uma leitura em andamento, são dela, não da música.
+
+    O comando de mídia também entende "continua"; por isso esta regra é olhada antes.
+    """
+
+    def __init__(self, active: Callable[[], bool]) -> None:
+        self._active = active
+
+    def __call__(self, text: str) -> Calls | None:
+        command = normalize(text)
+        if not self._active():
+            return None
+        if _CONTINUE.match(command):
+            return reading_rule(text)
+        if len(command.split()) <= 8 and _ORIGINAL.search(command):
+            return [("read_aloud", {"again": True, "original": True})]
+        return None

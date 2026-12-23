@@ -224,6 +224,9 @@ async def test_voice_box_answers_after_the_name_and_keeps_history() -> None:
             said.append(text)
             return True
 
+        async def answer(self, result: AgentResult) -> bool:
+            return await self.say(result.text)
+
     async def run_turn(text: str) -> AgentResult:
         return AgentResult(text=f"resposta para {text}", tier=Tier.T0)
 

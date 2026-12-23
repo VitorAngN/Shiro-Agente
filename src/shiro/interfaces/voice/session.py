@@ -131,10 +131,15 @@ class VoiceSession:
         out: TextIO | None = None,
         follow_up_s: float = 0.0,
         on_phase: Callable[[Phase], None] | None = None,
+        on_cut: Callable[[AgentResult, str], None] | None = None,
     ) -> None:
         """``follow_up_s``: depois de responder, continua ouvindo por esse tempo sem
         precisar do atalho ("janela de continuação"); 0 desliga.
-        ``on_phase``: avisado a cada mudança de fase (ícone da bandeja)."""
+        ``on_phase``: avisado a cada mudança de fase (ícone da bandeja).
+        ``on_cut``: a resposta foi interrompida; recebe o que faltou falar."""
+        self._on_cut = on_cut
+        self.unsaid = ""
+        self.speech = ""  # o que está sendo falado agora
         self._on_phase = on_phase
         self._phase = Phase.IDLE
         self._follow_up_s = follow_up_s
@@ -244,7 +249,7 @@ class VoiceSession:
             self.print(self.theme.assistant(self._name, result.text))
             if self._verbose:
                 self.print(self.theme.meta(describe_result(result)))
-            finished = await self.say(result.text)
+            finished = await self.answer(result)
             rounds += 1
             if not finished or self._follow_up_s <= 0 or rounds >= 5:
                 return
@@ -300,8 +305,16 @@ class VoiceSession:
             return None
         return transcript.text
 
+    async def answer(self, result: AgentResult) -> bool:
+        """Fala a resposta de um turno; interrompida, avisa ``on_cut`` do que faltou."""
+        finished = await self.say(result.text)
+        if not finished and self.unsaid and self._on_cut is not None:
+            self._on_cut(result, self.unsaid)
+        return finished
+
     async def say(self, text: str) -> bool:
         """Fala frase a frase; a próxima é sintetizada enquanto a atual toca."""
+        self.unsaid = ""
         parts = sentences(for_speech(text))
         if not parts or self._muted:
             return False
@@ -309,6 +322,8 @@ class VoiceSession:
         upcoming: asyncio.Task[Audio] | None = asyncio.create_task(self._tts.synthesize(parts[0]))
         try:
             for index in range(len(parts)):
+                self.unsaid = " ".join(parts[index:])
+                self.speech = " ".join(parts[max(index - 1, 0) : index + 1])
                 assert upcoming is not None  # noqa: S101 - sempre há uma frase agendada aqui
                 audio = await upcoming
                 upcoming = None
@@ -316,8 +331,10 @@ class VoiceSession:
                     upcoming = asyncio.create_task(self._tts.synthesize(parts[index + 1]))
                 if self._muted or not await self._player.play(audio.scaled(self._volume)):
                     return False
+            self.unsaid = ""
             return True
         finally:
+            self.speech = ""
             if upcoming is not None:
                 upcoming.cancel()
                 with contextlib.suppress(asyncio.CancelledError, Exception):

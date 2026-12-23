@@ -268,7 +268,7 @@ class AgentLoop:
         limits = self._limits
 
         for step in range(1, limits.max_steps + 1):
-            if state.busy_s > limits.turn_timeout_s:
+            if state.busy_s > max(limits.turn_timeout_s, 2 * _patience(state.provider)):
                 return state.result(_REPLY_TIMEOUT, step - 1)
 
             response = await self._complete(state, definitions)
@@ -349,7 +349,7 @@ class AgentLoop:
         await self._progress(self._current_trace, "thinking", f"pensando {where}")
         started = time.perf_counter()
         try:
-            async with asyncio.timeout(self._limits.step_timeout_s):
+            async with asyncio.timeout(max(self._limits.step_timeout_s, _patience(state.provider))):
                 response = await state.provider.complete(request)
         except (TimeoutError, LLMError) as exc:
             log.warning("falha no provedor %s: %s", state.provider.name, exc)
@@ -575,6 +575,12 @@ class AgentLoop:
         self._history.append(Message(role=Role.ASSISTANT, content=reply))
         keep = max(self._limits.max_history_messages, 2)
         del self._history[:-keep]
+
+
+def _patience(provider: LLMProvider) -> float:
+    """Prazo que a fila de IAs pede para tentar todas (0 para um provedor comum)."""
+    value = getattr(provider, "patience_s", 0.0)
+    return float(value) if isinstance(value, int | float) else 0.0
 
 
 def _describe(tool: Tool, args: BaseModel) -> str:

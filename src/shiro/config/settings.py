@@ -37,7 +37,7 @@ from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, Settings
 from shiro.config import paths
 
 RiskLevel = Literal["R0", "R1", "R2", "R3", "R4"]
-CloudProvider = Literal["gemini", "anthropic", "openai"]
+CloudProvider = Literal["gemini", "claude_code", "grok_build"]
 
 
 class ConfigError(Exception):
@@ -100,11 +100,24 @@ class LocalLLMSettings(_Section):
     keep_alive: str = "30m"  # ADR-0011
 
 
+class TerminalLLMSettings(_Section):
+    """Uma IA de terminal: o programa, o modelo (vazio = o padrão dele) e os limites."""
+
+    command: str = Field(default="", min_length=0)
+    model: str = ""
+    timeout_s: float = Field(default=60.0, ge=5, le=600)
+    daily_request_limit: int = Field(default=100, ge=1)
+
+
 class CloudLLMSettings(_Section):
     enabled: bool = True  # sem chave configurada, a nuvem fica desligada de qualquer forma
     provider: CloudProvider = "gemini"
     model: str = "gemini-3.5-flash-lite"
-    fallback: tuple[CloudProvider, ...] = ()  # adaptadores Anthropic e OpenAI: ainda não
+    # Quem assume quando o primeiro falha ou fica sem cota (ADR-0028). Só entra quem está
+    # instalado; "claude_code" e "grok_build" usam o login da pessoa no programa de terminal.
+    fallback: tuple[CloudProvider, ...] = ("claude_code",)
+    claude_code: TerminalLLMSettings = TerminalLLMSettings(command="claude", model="sonnet")
+    grok_build: TerminalLLMSettings = TerminalLLMSettings(command="grok")
     # Controlar o PC gasta vários pedidos por turno (ler a tela, clicar, digitar).
     rpm_limit: int = Field(default=15, ge=1)
     daily_request_limit: int = Field(default=200, ge=1)
@@ -290,6 +303,19 @@ class MemorySettings(_Section):
     default_local_only: bool = True
 
 
+class SkillsSettings(_Section):
+    """Habilidades no Obsidian e aprendidas com outra IA (ADR-0028)."""
+
+    # Pasta do cofre do Obsidian; "auto" acha sozinho se houver um só; vazio = no banco local.
+    vault: str = ""
+    folder: str = Field(default="Shiro", min_length=1, pattern=r"^[^/\\:*?\"<>|.]+$")
+    # Quem monta as receitas, em ordem. Só entra quem tem chave ou está instalado.
+    teachers: tuple[CloudProvider, ...] = ("claude_code", "gemini")
+    teacher_timeout_s: float = Field(default=240.0, ge=30, le=900)
+    # Ação nova (código) que passar na conferência e nos testes vale sem perguntar.
+    auto_activate: bool = False
+
+
 class RetentionSettings(_Section):
     messages_days: int = Field(default=90, ge=1)
     trash_days: int = Field(default=7, ge=1)
@@ -399,6 +425,7 @@ class Settings(BaseSettings):
     policy: PolicySettings = PolicySettings()
     activities: ActivitiesSettings = ActivitiesSettings()
     memory: MemorySettings = MemorySettings()
+    skills: SkillsSettings = SkillsSettings()
     routines: dict[str, RoutineSettings] = Field(default_factory=dict[str, RoutineSettings])
     retention: RetentionSettings = RetentionSettings()
     api: ApiSettings = ApiSettings()

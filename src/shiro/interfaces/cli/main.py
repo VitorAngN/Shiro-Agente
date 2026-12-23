@@ -12,6 +12,7 @@ import argparse
 import asyncio
 import atexit
 import contextlib
+import io
 import logging
 import os
 import sys
@@ -398,14 +399,21 @@ def _config_check(file: Path | None) -> int:
     print("✓ configuração válida")
     print(f"  modelo local: {settings.llm.local.model}")
     cloud = settings.llm.cloud
+    from shiro.infrastructure.llm.terminal import find_program
     from shiro.infrastructure.system.secrets import key_source
 
-    source = key_source(cloud.provider)
-    key = f"chave no {source}" if source else "sem chave"
-    print(
-        f"  nuvem: {cloud.provider}/{cloud.model}, {key} "
-        f"(até {cloud.daily_request_limit} pedidos/dia, US$ {cloud.daily_budget_usd:.2f})"
-    )
+    for name in dict.fromkeys((cloud.provider, *cloud.fallback)):
+        if name == "gemini":
+            source = key_source("gemini")
+            key = f"chave no {source}" if source else "sem chave"
+            print(
+                f"  nuvem: gemini/{cloud.model}, {key} "
+                f"(até {cloud.daily_request_limit} pedidos/dia, US$ {cloud.daily_budget_usd:.2f})"
+            )
+            continue
+        terminal = cloud.claude_code if name == "claude_code" else cloud.grok_build
+        found = "instalado" if find_program(terminal.command) else "não instalado"
+        print(f"  nuvem: {name}, programa '{terminal.command}' {found}")
     print(f"  ativação por voz: {settings.voice.activation}")
     print(f"  modo somente leitura: {'sim' if settings.policy.read_only_mode else 'não'}")
     return 0
@@ -413,6 +421,10 @@ def _config_check(file: Path | None) -> int:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Ponto de entrada do comando ``shiro``."""
+    for stream in (sys.stdout, sys.stderr):
+        # Saída redirecionada no Windows usa cp1252, que não tem "✓".
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(errors="replace")
     args = _build_parser().parse_args(argv)
     if args.command == "secrets":
         return _secrets(args)

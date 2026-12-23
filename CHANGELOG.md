@@ -5,6 +5,19 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 
 ## [Não lançado]
 
+### Adicionado (fila de IAs e aprendizado, ADR-0028)
+- Fila da nuvem com troca por cota: Gemini, depois Claude Code (com o login da assinatura, sem chave) e, se incluído, Grok Build. Quem fica sem cota descansa e volta sozinho.
+- Habilidades como notas do Obsidian (`[skills] vault`): dá para ler e editar; a mudança vale no pedido seguinte.
+- "Aprende a X": outra IA monta a receita em segundo plano; "aprova a habilidade X" mostra os passos e liga.
+- Quando falta uma ação, a IA escreve o código com testes. Roda num processo separado, sem arquivos, programas nem chaves. `[skills] auto_activate` liga sozinho o que passar.
+
+### Corrigido (leitura em voz alta)
+- A tradução continua valendo nas próximas leituras, até "no original" ou "para de traduzir".
+- "Lê a página" não fica mais presa em um parágrafo depois de usar o modo parágrafo.
+- "Continua" retoma da frase interrompida; antes, sozinho, virava "dar play" na música.
+- "Lê a partir do parágrafo 3", "continua do terceiro parágrafo", "lê o parágrafo 5".
+- A própria voz dela não a interrompe mais; "Shiro, para" interrompe, e outro pedido interrompe e é atendido.
+
 ### Adicionado (celular pelo navegador)
 - Página do celular servida pelo motor em `/m`: conversa, microfone (reconhecimento de voz do Chrome), resposta falada, confirmações com Sim/Não ou pela voz e "Atender pelo nome" com a tela ligada.
 - `[devices] public_url` (o endereço HTTPS do Tailscale, `tailscale serve`): o QR do programa leva direto à página e já pareia.
