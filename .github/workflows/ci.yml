@@ -45,6 +45,8 @@ jobs:
           enable-cache: true
       - run: uv sync --locked
       - run: uv run pytest --cov --cov-report=term-missing
+      - name: extensão do VS Code
+        run: node --test "vscode/test/*.test.js"
 
   security:
     name: Segredos e dependências

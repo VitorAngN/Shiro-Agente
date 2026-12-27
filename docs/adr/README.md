@@ -33,6 +33,7 @@ Cada decisão importante fica registrada aqui, com o contexto e as alternativas 
 | [0027](0027-visao-da-tela-e-esperas.md) | Visão da tela (clicar no que não tem nome) e esperas/vigias | Aceito |
 | [0028](0028-fila-de-ias-e-aprendizado.md) | Fila de IAs, habilidades no Obsidian e ações aprendidas | Aceito |
 | [0029](0029-equipe-de-agentes-e-telegram.md) | Aprender com a prática, equipe de agentes e Telegram | Aceito |
+| [0030](0030-modo-programacao.md) | Modo programação com o VS Code | Aceito |
 
 ## Modelo
 

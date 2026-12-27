@@ -5,6 +5,12 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 
 ## [Não lançado]
 
+### Adicionado (modo programação no VS Code, ADR-0030)
+- Extensão em `vscode/`: ela vê o arquivo aberto, a linha, a seleção e os erros das pastas que você liberar.
+- "Troca isso por um for", "corrige esse erro": a mudança aparece lado a lado; "aceita", "rejeita", "desfaz isso".
+- "Explica essa função", "o que você acha?": responde em voz alta e marca as linhas no editor.
+- "Me avisa dos erros" e "me acompanha": avisos e comentários em tempo real, desligados até pedir.
+
 ### Adicionado (aprender com a prática, equipe e Telegram, ADR-0029)
 - "Guarda isso como X": depois de um pedido com vários passos, ela oferece guardar como habilidade.
 - Habilidade que falha: ela pede o conserto a outra IA e mostra os passos novos para aprovar.

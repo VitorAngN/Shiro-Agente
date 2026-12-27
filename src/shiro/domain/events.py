@@ -43,6 +43,12 @@ class BackgroundNotice(Event):
     text: str
 
 
+class EditorRemark(Event):
+    """Algo que ela comentou sobre o código: é dito no PC, não vai para o celular."""
+
+    text: str
+
+
 class ToolCallCompleted(Event):
     executed: ExecutedCall
 

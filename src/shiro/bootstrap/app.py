@@ -26,6 +26,10 @@ from shiro.application.agent.loop import AgentLimits, AgentLoop
 from shiro.application.agent.router import IntentRouter
 from shiro.application.bus import EventBus
 from shiro.application.control.rules import OngoingReading, SiteRules, dictation_rule, reading_rule
+from shiro.application.editor.coder import CodeBrain
+from shiro.application.editor.tools import GROUP as EDITOR_GROUP
+from shiro.application.editor.tools import KEYWORDS as EDITOR_KEYWORDS
+from shiro.application.editor.tools import ChangeRules, CodeRules, editor_tools
 from shiro.application.learning.rules import LearningRules
 from shiro.application.learning.service import Lessons
 from shiro.application.learning.tools import learning_tools
@@ -44,6 +48,7 @@ from shiro.application.telegram.bridge import PairTelegramTool, TelegramBridge, 
 from shiro.application.voice.dictation import Dictation
 from shiro.application.watch.service import Steps, Waits
 from shiro.application.watch.tools import wait_tools
+from shiro.bootstrap.editor import Editor, build_editor
 from shiro.bootstrap.llm import (
     build_cloud_llm,
     build_local_llm,
@@ -66,7 +71,7 @@ from shiro.bootstrap.tools import (
 from shiro.config import paths
 from shiro.config.settings import Settings
 from shiro.domain.activities.models import Job, parse_offset
-from shiro.domain.events import BackgroundNotice, TurnFinished
+from shiro.domain.events import BackgroundNotice, EditorRemark, TurnFinished
 from shiro.domain.ids import uuid7
 from shiro.domain.memory.embedding import CachedEmbedder
 from shiro.domain.models import AgentResult, Channel, Tier
@@ -121,6 +126,7 @@ class App:
     teacher: SkillTeacher | None = None
     reading: ReadingMemory | None = None
     team: AgentTeam | None = None
+    editor: Editor | None = None
     telegram: TelegramBridge | None = None
     routines: dict[str, Routine] = field(default_factory=dict[str, Routine])
     problems: list[str] = field(default_factory=list[str])
@@ -136,6 +142,8 @@ class App:
         """Liga o agendador de avisos e lembretes e esvazia a lixeira vencida."""
         if self.scheduler is not None:
             self.scheduler.start()
+        if self.editor is not None:
+            self.editor.companion.start()
         if self.trash is not None:
             removed = self.trash.purge(timedelta(days=self.settings.retention.trash_days))
             if removed:
@@ -159,6 +167,7 @@ async def build_app(
     local_llm: LLMProvider | None = None,
     cloud_llm: LLMProvider | None = None,
     teacher: Ask | None = None,
+    code_brain: CodeBrain | None = None,
     http: httpx.AsyncClient | None = None,
     probe: SystemProbe | None = None,
     notifier: Notifier | None = None,
@@ -289,6 +298,16 @@ async def build_app(
             registry.register(team_tool)
         registry.gate(TEAM_GROUP, TEAM_KEYWORDS)
         closers.append(team.aclose)
+
+    async def remark(text: str) -> None:
+        await bus.publish(EditorRemark(trace_id=uuid7(), text=text))
+
+    editor = build_editor(settings, SqliteUsageLedger(database), remark, code_brain)
+    if editor is not None:
+        for editor_tool in editor_tools(editor.session, editor.coder, editor.companion):
+            registry.register(editor_tool)
+        registry.gate(EDITOR_GROUP, EDITOR_KEYWORDS)
+        closers.append(editor.companion.aclose)
     telegram: TelegramBridge | None = None
     bot_key = get_api_key("telegram") if settings.telegram.enabled else None
     if bot_key:
@@ -330,8 +349,10 @@ async def build_app(
                 if desktop.programs is not None and registry.get("open_program") is not None
                 else ()
             ),
+            *((CodeRules(editor.session, editor.companion),) if editor is not None else ()),
         ),
         teaching=(
+            *((ChangeRules(editor.session),) if editor is not None else ()),
             LearningRules(),
             *((OngoingReading(reading.recent),) if reading is not None else ()),
             *((learning_rule,) if skill_set.teacher is not None else ()),
@@ -388,6 +409,7 @@ async def build_app(
         teacher=skill_set.teacher,
         reading=reading,
         team=team,
+        editor=editor,
         telegram=telegram,
         routines=routines,
         problems=problems,

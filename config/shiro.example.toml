@@ -171,6 +171,15 @@ timeout_s = 1200
 # path = "~/projetos/meu-projeto"
 # check = "uv run pytest -q"   # comando que confere a mudança
 
+[editor]                   # modo programação com a extensão do VS Code, em vscode/ (ADR-0030)
+enabled = true
+brains = ["claude_code", "gemini"]       # quem responde sobre o código, em ordem
+fast_brains = ["gemini", "claude_code"]  # quem comenta em tempo real (só a primeira disponível)
+timeout_s = 90
+error_after_s = 5          # "me avisa dos erros": erro que fica esse tempo é avisado
+comment_after_s = 8        # "me acompanha": pausa na digitação antes de comentar
+comment_every_s = 45       # intervalo mínimo entre comentários
+
 [telegram]                 # liga com: uv run shiro secrets set telegram
 enabled = true
 notices = true             # avisos em segundo plano também vão para o celular

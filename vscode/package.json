@@ -1,0 +1,48 @@
+{
+  "name": "shiro-vscode",
+  "displayName": "SHIRO: modo programação",
+  "description": "Liga o VS Code à SHIRO: ela vê o arquivo aberto, conversa sobre o código e propõe mudanças.",
+  "version": "0.1.0",
+  "publisher": "vitorangn",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/VitorAngN/Shiro-Agente" },
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["Other"],
+  "main": "./extension.js",
+  "activationEvents": ["onStartupFinished"],
+  "extensionKind": ["ui"],
+  "capabilities": { "untrustedWorkspaces": { "supported": false }, "virtualWorkspaces": false },
+  "contributes": {
+    "configuration": {
+      "title": "SHIRO",
+      "properties": {
+        "shiro.port": {
+          "type": "number",
+          "default": 8766,
+          "scope": "application",
+          "description": "Porta do motor da SHIRO neste PC."
+        }
+      }
+    },
+    "commands": [
+      { "command": "shiro.toggleFolder", "title": "SHIRO: liberar ou bloquear esta pasta" },
+      { "command": "shiro.accept", "title": "SHIRO: aceitar a mudança", "icon": "$(check)" },
+      { "command": "shiro.reject", "title": "SHIRO: rejeitar a mudança", "icon": "$(close)" },
+      { "command": "shiro.clearNotes", "title": "SHIRO: limpar as marcas" }
+    ],
+    "menus": {
+      "editor/title": [
+        { "command": "shiro.accept", "when": "shiro.reviewing && resourceScheme == shiro-proposta", "group": "navigation@1" },
+        { "command": "shiro.reject", "when": "shiro.reviewing && resourceScheme == shiro-proposta", "group": "navigation@2" }
+      ],
+      "commandPalette": [
+        { "command": "shiro.accept", "when": "shiro.reviewing" },
+        { "command": "shiro.reject", "when": "shiro.reviewing" }
+      ]
+    },
+    "keybindings": [
+      { "command": "shiro.accept", "key": "ctrl+alt+enter", "when": "shiro.reviewing" },
+      { "command": "shiro.reject", "key": "ctrl+alt+backspace", "when": "shiro.reviewing" }
+    ]
+  }
+}

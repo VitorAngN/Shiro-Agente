@@ -24,7 +24,9 @@ MIN_STEPS = 2
 _FRESH_S = 900.0
 _QUIET_S = 600.0  # entre uma oferta e outra: ajuda, não insistência
 # Pedidos de um dia só: não viram habilidade ("anota a prova de amanhã").
-_ONE_OFF = frozenset({"activities", "memory", "learning", "skills", "files", "waits", "team"})
+_ONE_OFF = frozenset(
+    {"activities", "memory", "learning", "skills", "files", "waits", "team", "editor"}
+)
 _PASSING = re.compile(r"timeout|demorou|connect|internet|network|429|50[0-4]", re.IGNORECASE)
 _FIXABLE_BLOCKS = frozenset({"ferramenta desconhecida", "argumentos inválidos"})
 

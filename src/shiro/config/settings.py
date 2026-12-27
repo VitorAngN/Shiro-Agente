@@ -343,6 +343,19 @@ class TelegramSettings(_Section):
     notices: bool = True  # avisos em segundo plano também vão para o celular
 
 
+class EditorSettings(_Section):
+    """Modo programação com a extensão do VS Code (ADR-0030)."""
+
+    enabled: bool = True
+    # Quem responde sobre o código, em ordem; e quem comenta em tempo real (só a primeira).
+    brains: tuple[CloudProvider, ...] = ("claude_code", "gemini")
+    fast_brains: tuple[CloudProvider, ...] = ("gemini", "claude_code")
+    timeout_s: float = Field(default=90.0, ge=10, le=600)
+    error_after_s: float = Field(default=5.0, ge=1)  # erro que fica esse tempo é avisado
+    comment_after_s: float = Field(default=8.0, ge=2)  # pausa na digitação antes de comentar
+    comment_every_s: float = Field(default=45.0, ge=10)  # intervalo mínimo entre olhadas
+
+
 class RetentionSettings(_Section):
     messages_days: int = Field(default=90, ge=1)
     trash_days: int = Field(default=7, ge=1)
@@ -454,6 +467,7 @@ class Settings(BaseSettings):
     memory: MemorySettings = MemorySettings()
     skills: SkillsSettings = SkillsSettings()
     team: TeamSettings = TeamSettings()
+    editor: EditorSettings = EditorSettings()
     telegram: TelegramSettings = TelegramSettings()
     routines: dict[str, RoutineSettings] = Field(default_factory=dict[str, RoutineSettings])
     retention: RetentionSettings = RetentionSettings()

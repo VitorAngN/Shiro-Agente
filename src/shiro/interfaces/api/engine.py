@@ -28,10 +28,17 @@ from shiro.application.devices.service import DeviceRegistry
 from shiro.application.voice.dictation import is_stop, spoken_punctuation
 from shiro.bootstrap.app import App
 from shiro.domain.devices.models import Device
-from shiro.domain.events import BackgroundNotice, TurnFinished, TurnProgress, TurnStarted
+from shiro.domain.events import (
+    BackgroundNotice,
+    EditorRemark,
+    TurnFinished,
+    TurnProgress,
+    TurnStarted,
+)
 from shiro.domain.models import AgentResult, DecisionKind
 from shiro.domain.text import normalize
 from shiro.interfaces.api.devices import create_device_api
+from shiro.interfaces.api.editor import add_editor_routes
 from shiro.interfaces.api.server import _server_class  # pyright: ignore[reportPrivateUsage]
 from shiro.interfaces.voice.session import Phase, VoiceSession
 
@@ -334,7 +341,7 @@ class VoiceBox:
         self.activity.set("speaking", "respondendo")
         await session.say("Ditado encerrado.")
 
-    async def on_notice(self, event: BackgroundNotice) -> None:
+    async def on_notice(self, event: BackgroundNotice | EditorRemark) -> None:
         """Uma espera ou um vigia agiu: aparece na conversa e é dito em voz alta."""
         self.history.append(
             {
@@ -524,6 +531,7 @@ def engine_api(
     if app.bus is not None:
         voice.activity.follow(app.bus)
         app.bus.subscribe(BackgroundNotice, voice.on_notice)
+        app.bus.subscribe(EditorRemark, voice.on_notice)
 
     async def run_from(text: str, who: str) -> AgentResult:
         async with turn:
@@ -556,6 +564,8 @@ def engine_api(
         public_url=app.settings.devices.public_url,
     )
     add_voice_routes(api, voice)
+    if app.editor is not None:
+        add_editor_routes(api, app.editor.session, local_device_id)
     api.state.voice = voice
     api.state.run_text = run_text
     return api

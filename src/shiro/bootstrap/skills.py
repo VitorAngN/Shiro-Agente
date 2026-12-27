@@ -29,7 +29,7 @@ from shiro.infrastructure.persistence.skills import SqliteSkillStore
 log = logging.getLogger(__name__)
 
 # Não viram passo: criar ou esquecer habilidades e lições (uma habilidade não cria outra).
-_NOT_STEPS = frozenset({"skills", "learning", "telegram"})
+_NOT_STEPS = frozenset({"skills", "learning", "telegram", "editor"})
 
 
 def _usable(registry: ToolRegistry, name: str) -> bool:
