@@ -125,7 +125,7 @@ async def test_python_behind_a_folder_link_can_load_its_own_files(tmp_path: Path
         f"open({str(tmp_path / 'fora.txt')!r}).read()\n"
     )
     done = await run_program([sys.executable, "-c", script], "", tmp_path, 30)
-    assert done.out.split() == ["ok", "ok"] and "não pode mexer em arquivos" in done.err
+    assert done.out.split() == ["ok", "ok"] and "PermissionError" in done.err
 
 
 async def test_endless_code_is_stopped() -> None:

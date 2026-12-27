@@ -21,7 +21,9 @@ CHECK = f'"{sys.executable}" confere.py' if sys.platform != "win32" else "python
 
 
 def git(folder: Path, *args: str) -> str:
-    done = subprocess.run(["git", *args], cwd=folder, capture_output=True, text=True, check=True)  # noqa: S603, S607
+    done = subprocess.run(
+        ["git", *args], cwd=folder, capture_output=True, encoding="utf-8", check=True
+    )  # noqa: S603, S607
     return done.stdout.strip()
 
 
