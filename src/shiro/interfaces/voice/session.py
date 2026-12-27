@@ -97,6 +97,13 @@ class TriggerSource:
         """Palavra de ativação com o pedido junto (``WakeEvents``)."""
         self.put(Trigger("voice", text))
 
+    def talking(self) -> bool:
+        """A conversa aberta existe só no motor (ADR-0031)."""
+        return False
+
+    def spoken(self, text: str) -> None:
+        return None
+
     async def aclose(self) -> None:
         for task in self._tasks:
             task.cancel()
@@ -140,6 +147,8 @@ class VoiceSession:
         self._on_cut = on_cut
         self.unsaid = ""
         self.speech = ""  # o que está sendo falado agora
+        self._spoken: list[str] = []
+        self._spoken_at = float("-inf")
         self._on_phase = on_phase
         self._phase = Phase.IDLE
         self._follow_up_s = follow_up_s
@@ -305,6 +314,16 @@ class VoiceSession:
             return None
         return transcript.text
 
+    async def acknowledge(self) -> None:
+        """Bipe curto: ouviu e vai responder."""
+        await self._player.play(self._cues.done)
+
+    def recent_speech(self, within_s: float = 6.0) -> str:
+        """O que ela fala agora ou falou há pouco (o microfone pode ter ouvido)."""
+        if self._phase is Phase.SPEAKING or time.monotonic() - self._spoken_at < within_s:
+            return " ".join(self._spoken[-4:])
+        return ""
+
     async def answer(self, result: AgentResult) -> bool:
         """Fala a resposta de um turno; interrompida, avisa ``on_cut`` do que faltou."""
         finished = await self.say(result.text)
@@ -324,6 +343,7 @@ class VoiceSession:
             for index in range(len(parts)):
                 self.unsaid = " ".join(parts[index:])
                 self.speech = " ".join(parts[max(index - 1, 0) : index + 1])
+                self._spoken = [*self._spoken, parts[index]][-4:]
                 assert upcoming is not None  # noqa: S101 - sempre há uma frase agendada aqui
                 audio = await upcoming
                 upcoming = None
@@ -335,6 +355,7 @@ class VoiceSession:
             return True
         finally:
             self.speech = ""
+            self._spoken_at = time.monotonic()
             if upcoming is not None:
                 upcoming.cancel()
                 with contextlib.suppress(asyncio.CancelledError, Exception):

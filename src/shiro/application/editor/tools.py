@@ -35,6 +35,7 @@ class _Args(BaseModel):
 
 class CodeArgs(_Args):
     request: str = Field(min_length=2, max_length=2000, description="O pedido, como foi dito")
+    casual: bool = Field(default=False, description="Frase da conversa aberta; deixe falso")
     project: bool = Field(
         default=False, description="Precisa olhar outros arquivos do projeto (mais lento)"
     )
@@ -81,7 +82,7 @@ class AskCodeTool:
 
     async def run(self, args: BaseModel, ctx: ToolContext) -> ToolResult:
         parsed = CodeArgs.model_validate(args.model_dump())
-        return await self._coder.ask(parsed.request, project=parsed.project)
+        return await self._coder.ask(parsed.request, project=parsed.project, casual=parsed.casual)
 
 
 _SAID = {
@@ -159,9 +160,12 @@ class ModeTool:
         if True not in on:
             said = "Certo, fico quieta e só respondo quando você chamar."
         elif parsed.comments:
-            said = "Combinado, programo com você: aviso dos erros e comento nas pausas."
+            said = (
+                "Combinado, programo com você: aviso dos erros e comento nas pausas. "
+                "Pode falar direto, sem me chamar."
+            )
         elif parsed.talking:
-            said = "Modo programação ligado. Pode falar do código."
+            said = "Modo programação ligado. Pode falar direto, sem me chamar, que eu fico ouvindo."
         else:
             said = "Certo, te aviso quando aparecer um erro."
         if True in on and self._session.current() is None:
@@ -348,4 +352,6 @@ class CodeRules:
         args: dict[str, object] = {"request": " ".join(text.split())[:2000]}
         if _PROJECT.search(command):
             args["project"] = True
+        if self._companion.talking:
+            args["casual"] = True
         return [("ask_code", args)]

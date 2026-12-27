@@ -21,8 +21,15 @@ PHRASES = ("ei shiro", "oi shiro", "ok shiro", "hey shiro", "shiro")
 
 
 class Events:
-    def __init__(self) -> None:
+    def __init__(self, open_talk: bool = False) -> None:
         self.got: list[str] = []
+        self.open_talk = open_talk
+
+    def talking(self) -> bool:
+        return self.open_talk
+
+    def spoken(self, text: str) -> None:
+        self.got.append(f"spoken:{text}")
 
     def wake(self) -> None:
         self.got.append("wake")
@@ -170,3 +177,21 @@ def test_openwakeword_pipeline_shapes(monkeypatch: pytest.MonkeyPatch) -> None:
     assert scores[5:] == [0.75, 0.75]
     with pytest.raises(ValueError, match="1280"):
         detector.score(np.zeros(100, dtype=np.int16))
+
+
+async def test_open_talk_takes_phrases_without_the_name() -> None:
+    events = Events(open_talk=True)
+    check = SequenceSTT([])
+    listener = WakeListener(
+        microphone=FakeMic((utterance() + frames(15)) * 3), events=events, is_idle=lambda: False
+    )
+    await listener.run_whisper(
+        vad=ScriptedDetector(),
+        check=check,
+        full=SequenceSTT(["E se a lista vier vazia?", "Shiro, explica isso", ""]),
+        phrases=PHRASES,
+        listen=EndpointConfig(end_silence_ms=320),
+        max_phrase_s=0.1,
+    )
+    assert events.got == ["spoken:E se a lista vier vazia?", "command:explica isso"]
+    assert check.calls == 0

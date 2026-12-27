@@ -12,7 +12,6 @@ import contextlib
 import io
 import json
 import logging
-import re
 import socket
 import sys
 import time
@@ -25,6 +24,7 @@ from fastapi import FastAPI
 from shiro.application.bus import EventBus
 from shiro.application.devices.confirmations import Pending, RemoteConfirmations
 from shiro.application.devices.service import DeviceRegistry
+from shiro.application.editor.coder import NOT_FOR_ME
 from shiro.application.voice.dictation import is_stop, spoken_punctuation
 from shiro.bootstrap.app import App
 from shiro.domain.devices.models import Device
@@ -37,6 +37,7 @@ from shiro.domain.events import (
 )
 from shiro.domain.models import AgentResult, DecisionKind
 from shiro.domain.text import normalize
+from shiro.interfaces.api.conversation import STOP_ONLY, Move, decide
 from shiro.interfaces.api.devices import create_device_api
 from shiro.interfaces.api.editor import add_editor_routes
 from shiro.interfaces.api.server import _server_class  # pyright: ignore[reportPrivateUsage]
@@ -94,10 +95,6 @@ class _Quiet(io.StringIO):
 
 
 _LONG_SPEECH = 200  # letras que faltam: acima disso é leitura, não uma resposta curta
-_STOP_ONLY = re.compile(
-    r"^(?:pode\s+)?(?:para|pare|parar|pausa|pause|pausar|chega|silencio|quieta|espera|stop|cala)"
-    r"(?:\s+(?:de\s+(?:ler|falar)|a\s+leitura|a\s+boca|ai|um pouco|por favor|por aqui))*$"
-)
 
 
 def is_echo(heard: str, speech: str) -> bool:
@@ -178,6 +175,8 @@ class VoiceBox:
         self.activity = Activity()
         self._shared_mic: Any = None
         self._voice_turn = False
+        self._dictating = False
+        self._later: list[str] = []  # frases ditas enquanto ela pensava ou falava
         self._asking: set[asyncio.Task[None]] = set()
         if confirmations is not None:
             confirmations.listener = self._confirm_aloud
@@ -280,6 +279,8 @@ class VoiceBox:
             self._voice_turn = True
             started = time.monotonic()
             try:
+                if self._conversation():
+                    await session.acknowledge()  # ouviu; a resposta pode levar segundos
                 result = await self._app.agent.run_turn(heard)
             finally:
                 self._voice_turn = False
@@ -289,6 +290,9 @@ class VoiceBox:
                 time.monotonic() - started,
                 ", ".join(c.call.name for c in result.calls) or "sem ação",
             )
+        if result.text == NOT_FOR_ME:
+            self.activity.idle()
+            return result
         self.history.append(
             {
                 "id": len(self.history) + 1,
@@ -303,7 +307,11 @@ class VoiceBox:
         del self.history[:-50]
         self.activity.set("speaking", "respondendo")
         await session.answer(result)
-        await self._dictate(session)
+        self._dictating = True
+        try:
+            await self._dictate(session)
+        finally:
+            self._dictating = False
         self.activity.idle()
         return result
 
@@ -413,6 +421,46 @@ class VoiceBox:
         """Escuta o nome quando está livre e também enquanto fala (para poder ser interrompida)."""
         return not self._busy.locked() or self._speaking()
 
+    def _conversation(self) -> bool:
+        """Modo programação com o VS Code em uso: ela ouve sem precisar do nome."""
+        editor = getattr(self._app, "editor", None)
+        return editor is not None and editor.companion.talking and editor.session.in_use()
+
+    def talking(self) -> bool:
+        return self._conversation()
+
+    def spoken(self, text: str) -> None:
+        """Frase sem o nome, na conversa aberta."""
+        session = self._session
+        if session is None or self._answering_something_else(session):
+            return
+        move = decide(
+            text,
+            speaking=self._speaking(),
+            busy=self._busy.locked(),
+            speech=session.recent_speech(),
+            known=lambda said: self._app.router.match_tier0(said) is not None,
+        )
+        log.info("conversa: %s", move.value)
+        if move is Move.STOP:
+            session.interrupt()
+        elif move is Move.LATER:
+            self._keep_for_later(text)
+        elif move is Move.ANSWER:
+            asyncio.get_running_loop().create_task(self._after_name(text))
+
+    def _answering_something_else(self, session: VoiceSession) -> bool:
+        """Ditado, "sim ou não?" e a escuta do pedido já ficam com o que for dito."""
+        waiting = self._confirmations is not None and bool(self._confirmations.pending())
+        return self._dictating or waiting or session.phase is Phase.LISTENING
+
+    def _keep_for_later(self, text: str) -> None:
+        self._later = [*self._later, text][-4:]
+
+    def _take_later(self) -> str | None:
+        text, self._later = " ".join(self._later), []
+        return text or None
+
     def wake(self) -> None:
         """Ouviu só o nome ("Shiro"): bipe e escuta o pedido; se estiver falando, para."""
         if self._speaking() and self._session is not None:
@@ -429,8 +477,12 @@ class VoiceBox:
             if is_echo(text, self._session.speech):
                 return  # o microfone pegou a própria fala dela
             self._session.interrupt()
-            if not _STOP_ONLY.match(normalize(text)):
+            if not STOP_ONLY.match(normalize(text)):
                 asyncio.get_running_loop().create_task(self._after_speech(text))
+            return
+        if self._busy.locked() and self._conversation() and self._session is not None:
+            if not self._answering_something_else(self._session):
+                self._keep_for_later(text)
             return
         asyncio.get_running_loop().create_task(self._after_name(text))
 
@@ -456,8 +508,11 @@ class VoiceBox:
                     log.info(
                         "voz: pedido pronto em %.1f s depois do nome", time.monotonic() - started
                     )
+                while heard:
                     await self._answer(session, heard, "voz", source="nome")
+                    heard = self._take_later()
             finally:
+                self._later = []
                 self.activity.idle()
 
     async def set_listening(self, enabled: bool) -> None:

@@ -8,7 +8,7 @@ from dataclasses import replace
 
 import pytest
 
-from shiro.application.editor.coder import CodeAssistant, read_answer
+from shiro.application.editor.coder import NOT_FOR_ME, CodeAssistant, read_answer
 from shiro.application.editor.companion import Companion
 from shiro.application.editor.session import EditorSession
 from shiro.application.editor.tools import ChangeRules, CodeRules
@@ -233,3 +233,16 @@ def test_accept_only_with_a_proposal() -> None:
     assert change("não gostei") == [("code_change", {"action": "reject"})]
     session.leave("janela-1")
     assert change("aceita") is None
+
+
+async def test_open_talk_can_ignore_and_keeps_the_thread_across_files() -> None:
+    session = EditorSession()
+    session.update(STATE)
+    brain = Brain('{"ignore": true}', answer("Testa a lista vazia."), answer("Isso mesmo."))
+    coder = CodeAssistant(session, brain)
+    assert (await coder.ask("olha o gol", casual=True)).content == NOT_FOR_ME
+    await coder.ask("o que eu faço agora?", casual=True)
+    session.update(replace(STATE, path="/p/b.py", relative="b.py"))
+    await coder.ask("então vou fazer isso", casual=True)
+    assert "olha o gol" not in brain.prompts[2]
+    assert "Testa a lista vazia." in brain.prompts[2]

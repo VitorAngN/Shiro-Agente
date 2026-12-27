@@ -770,6 +770,12 @@ class _CollectedWake:
     def __init__(self) -> None:
         self.got: list[str] = []
 
+    def talking(self) -> bool:
+        return False
+
+    def spoken(self, text: str) -> None:
+        return None
+
     def wake(self) -> None:
         self.got.append("wake")
 

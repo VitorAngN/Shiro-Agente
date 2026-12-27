@@ -34,6 +34,7 @@ Cada decisão importante fica registrada aqui, com o contexto e as alternativas 
 | [0028](0028-fila-de-ias-e-aprendizado.md) | Fila de IAs, habilidades no Obsidian e ações aprendidas | Aceito |
 | [0029](0029-equipe-de-agentes-e-telegram.md) | Aprender com a prática, equipe de agentes e Telegram | Aceito |
 | [0030](0030-modo-programacao.md) | Modo programação com o VS Code | Aceito |
+| [0031](0031-conversa-aberta.md) | Conversa aberta no modo programação | Aceito |
 
 ## Modelo
 

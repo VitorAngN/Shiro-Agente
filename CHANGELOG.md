@@ -5,6 +5,11 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 
 ## [Não lançado]
 
+### Adicionado (conversa aberta, ADR-0031)
+- No modo programação, com o VS Code em uso, não precisa mais chamar "Shiro" a cada frase. O que você fala enquanto ela pensa ou responde é atendido em seguida.
+- Ela ignora a própria voz, barulho e conversa com outra pessoa. "Para" interrompe a fala; "sai do modo programação" encerra.
+- A conversa sobre o código continua ao trocar de arquivo.
+
 ### Adicionado (modo programação no VS Code, ADR-0030)
 - Extensão em `vscode/`: ela vê o arquivo aberto, a linha, a seleção e os erros das pastas que você liberar.
 - "Troca isso por um for", "corrige esse erro": a mudança aparece lado a lado; "aceita", "rejeita", "desfaz isso".

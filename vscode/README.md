@@ -15,7 +15,7 @@ Depois, clique em **Shiro** na barra de baixo e libere a pasta do projeto.
 
 | Você diz | O que acontece |
 | --- | --- |
-| "modo programação" | tudo o que você fala passa a ser sobre o código |
+| "modo programação" | conversa aberta sobre o código: não precisa chamar "Shiro" a cada frase |
 | "me acompanha" | avisa dos erros novos e comenta nas pausas |
 | "me avisa dos erros" | só avisa dos erros novos |
 | "troca isso por um for", "corrige esse erro" | mostra a mudança lado a lado |

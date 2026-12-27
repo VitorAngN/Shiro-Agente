@@ -38,6 +38,18 @@ class WakeEvents(Protocol):
         """Chamou e já pediu ("Ei Shiro, abre o Spotify")."""
         ...
 
+    def talking(self) -> bool:
+        """Conversa aberta: cada frase vale, sem precisar do nome (ADR-0031)."""
+        ...
+
+    def spoken(self, text: str) -> None:
+        """Uma frase sem o nome, na conversa aberta."""
+        ...
+
+
+_CHAT_SILENCE_MS = 1000  # conversando, a pessoa pensa no meio da frase
+_CHAT_MIN_S = 0.35  # menos que isso é tecla ou estalo
+
 
 class WakeListener:
     """Escuta contínua do microfone, em pausa enquanto a SHIRO não está livre."""
@@ -92,16 +104,27 @@ class WakeListener:
         config = replace(
             listen, start_timeout_s=3600, end_silence_ms=min(listen.end_silence_ms, 600)
         )
+        chat = replace(
+            config,
+            end_silence_ms=max(listen.end_silence_ms, _CHAT_SILENCE_MS),
+            max_utterance_s=max(listen.max_utterance_s, 30),
+        )
         endpointer = Endpointer(config)
         vad.reset()
         async with self._microphone.open() as frames:
             async for frame in frames:
+                talking = self.enabled and self._events.talking()
+                endpointer.config = chat if talking else config
                 status = endpointer.push(frame, vad.probability(frame))
                 if status is Status.SPEAKING or status is Status.WAITING:
                     continue
                 audio = endpointer.audio() if status is Status.DONE else None
                 endpointer = Endpointer(config)
                 vad.reset()
+                if talking and audio is not None:
+                    if audio.duration >= _CHAT_MIN_S:
+                        self._chat((await full.transcribe(audio)).text, phrases)
+                    continue
                 if audio is None or not self._ready() or audio.duration > max_phrase_s:
                     continue
                 heard = (await check.transcribe(audio)).text
@@ -115,3 +138,13 @@ class WakeListener:
                 # O pedido veio junto: transcreve de novo com o modelo principal, mais preciso.
                 precise = strip_wake((await full.transcribe(audio)).text, phrases)
                 self._events.command(precise or rest)
+
+    def _chat(self, text: str, phrases: Sequence[str]) -> None:
+        rest = wake_match(text, phrases)
+        if rest is None:
+            if text:
+                self._events.spoken(text)
+        elif rest:
+            self._events.command(strip_wake(text, phrases) or rest)
+        else:
+            self._events.wake()
