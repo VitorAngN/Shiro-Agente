@@ -55,9 +55,12 @@ _WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
 
 
 def _install_guard(*, network: bool) -> None:
+    # O Python do uv no Windows fica atrás de um atalho de pasta: vale o caminho como o
+    # Python o conhece e também o real.
     roots = tuple(
-        os.path.normcase(os.path.realpath(p)) + os.sep
+        os.path.normcase(form) + os.sep
         for p in {sys.prefix, sys.base_prefix, sys.exec_prefix}
+        for form in {os.path.abspath(p), os.path.realpath(p)}  # noqa: PTH100
     )
     certificates = {
         os.path.normcase(os.path.realpath(os.environ[name]))
@@ -84,7 +87,7 @@ def _install_guard(*, network: bool) -> None:
             path, mode, flags = args
             writing = bool(set(mode or "") & set("wax+")) or bool((flags or 0) & _WRITE_FLAGS)
             if writing or not readable(path):
-                raise PermissionError("ação aprendida não pode mexer em arquivos")
+                raise PermissionError(f"ação aprendida não pode mexer em arquivos ({path})")
         elif event in ("os.listdir", "os.scandir"):
             if not readable(args[0]):
                 raise PermissionError("ação aprendida não pode ver pastas")

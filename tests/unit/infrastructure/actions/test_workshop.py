@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -9,7 +10,8 @@ import pytest
 from shiro.application.skills.learning import ActionParam, NewAction
 from shiro.domain.ports import Tool, ToolContext
 from shiro.domain.skills.code_check import check_code
-from shiro.infrastructure.actions.workshop import Workshop, run_isolated
+from shiro.infrastructure.actions.workshop import RUNNER, Workshop, run_isolated
+from shiro.infrastructure.llm.terminal import run_program
 from tests.fakes.agent import FixedClock
 
 CODE = "def run(args, http):\n    return f\"São {args['reais'] / 5} dólares.\"\n"
@@ -101,6 +103,29 @@ async def test_tests_cannot_reach_the_internet() -> None:
     tests = "def test_a():\n    run({}, None)\n"
     answer = await run_isolated({"mode": "test", "code": code, "tests": tests})
     assert not answer["ok"]
+
+
+async def test_python_behind_a_folder_link_can_load_its_own_files(tmp_path: Path) -> None:
+    """O Python do uv no Windows é achado por um atalho de pasta (sys.base_prefix)."""
+    real = tmp_path / "real"
+    real.mkdir()
+    (real / "modulo.txt").write_text("ok", encoding="utf-8")
+    link = tmp_path / "atalho"
+    try:
+        link.symlink_to(real, target_is_directory=True)
+    except OSError:
+        pytest.skip("criar atalho pede permissão no Windows")
+    script = (
+        "import runpy, sys\n"
+        f"runner = runpy.run_path({str(RUNNER)!r})\n"
+        f"sys.base_prefix = {str(link)!r}\n"
+        "runner['_install_guard'](network=False)\n"
+        f"print(open({str(link / 'modulo.txt')!r}).read())\n"
+        f"print(open({str(real / 'modulo.txt')!r}).read())\n"
+        f"open({str(tmp_path / 'fora.txt')!r}).read()\n"
+    )
+    done = await run_program([sys.executable, "-c", script], "", tmp_path, 30)
+    assert done.out.split() == ["ok", "ok"] and "não pode mexer em arquivos" in done.err
 
 
 async def test_endless_code_is_stopped() -> None:
