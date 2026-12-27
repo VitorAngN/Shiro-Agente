@@ -44,10 +44,10 @@ def _build_parser() -> argparse.ArgumentParser:
     secrets = commands.add_parser("secrets", help="chaves de API no cofre do Windows")
     secrets_commands = secrets.add_subparsers(dest="secrets_command", metavar="ação", required=True)
     secrets_set = secrets_commands.add_parser("set", help="guarda a chave de um provedor")
-    secrets_set.add_argument("provider", choices=("gemini", "anthropic", "openai"))
+    secrets_set.add_argument("provider", choices=("gemini", "anthropic", "openai", "telegram"))
     secrets_commands.add_parser("status", help="mostra quais chaves estão configuradas")
     secrets_delete = secrets_commands.add_parser("delete", help="apaga a chave de um provedor")
-    secrets_delete.add_argument("provider", choices=("gemini", "anthropic", "openai"))
+    secrets_delete.add_argument("provider", choices=("gemini", "anthropic", "openai", "telegram"))
 
     chat = commands.add_parser("chat", help="conversa com a SHIRO por texto")
     chat.add_argument("-m", "--message", help="envia uma única mensagem e sai")
@@ -309,6 +309,11 @@ async def _serve(settings: Settings) -> int:
                 print('Escutando o nome: diga "Shiro" e o pedido.')
             except Exception as exc:
                 print(f"! não consegui ligar a escuta do nome: {exc}")
+        if app.telegram is not None:
+            app.telegram.start(api.state.run_text, confirmations)
+            print(
+                "Telegram ligado." if app.telegram.paired else 'Telegram: diga "pareia o Telegram".'
+            )
         print("Ctrl+C para encerrar.")
         try:
             await asyncio.Event().wait()

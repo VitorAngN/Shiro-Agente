@@ -148,6 +148,18 @@ class Skills:
 
     def match(self, text: str) -> Calls | None:
         """Os passos da habilidade que o pedido chama, já com o ``{x}`` trocado."""
+        found = self._find(text)
+        if found is None:
+            return None
+        skill, rest = found
+        return [(step.tool, step.filled(rest)) for step in skill.steps]
+
+    def matched(self, text: str) -> Skill | None:
+        """A habilidade que o pedido chama."""
+        found = self._find(text)
+        return found[0] if found is not None else None
+
+    def _find(self, text: str) -> tuple[Skill, str] | None:
         self._refresh()
         if not self._skills:
             return None
@@ -156,7 +168,7 @@ class Skills:
         for spoken in dict.fromkeys((command, bare)):
             exact = self._skills.get(spoken)
             if exact is not None and exact.status == ACTIVE and not exact.has_slot:
-                return [(step.tool, dict(step.args)) for step in exact.steps]
+                return exact, ""
         best: tuple[int, Skill, str] | None = None
         for skill in self._skills.values():
             if not skill.has_slot or skill.status != ACTIVE:
@@ -169,7 +181,7 @@ class Skills:
                     best = (len(skill.prefix), skill, rest)
         if best is None or not best[2]:
             return None
-        return [(step.tool, step.filled(best[2])) for step in best[1].steps]
+        return best[1], best[2]
 
     # ------------------------------------------------------------ listar e esquecer
 

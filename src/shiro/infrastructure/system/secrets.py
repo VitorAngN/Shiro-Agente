@@ -13,11 +13,12 @@ import keyring
 from keyring.errors import KeyringError, PasswordDeleteError
 
 SERVICE = "SHIRO"
-PROVIDERS = ("gemini", "anthropic", "openai")
+PROVIDERS = ("gemini", "anthropic", "openai", "telegram")
 ENV_VARS = {
     "gemini": "GEMINI_API_KEY",
     "anthropic": "ANTHROPIC_API_KEY",
     "openai": "OPENAI_API_KEY",
+    "telegram": "TELEGRAM_BOT_TOKEN",
 }
 
 

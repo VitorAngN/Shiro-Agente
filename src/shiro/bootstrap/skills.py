@@ -11,6 +11,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from shiro.application.registry import ToolRegistry
+from shiro.application.skills.coach import SkillCoach
 from shiro.application.skills.learning import Ask, SkillTeacher
 from shiro.application.skills.service import Skills
 from shiro.application.skills.tools import skill_tools, teaching_tools
@@ -28,7 +29,7 @@ from shiro.infrastructure.persistence.skills import SqliteSkillStore
 log = logging.getLogger(__name__)
 
 # Não viram passo: criar ou esquecer habilidades e lições (uma habilidade não cria outra).
-_NOT_STEPS = frozenset({"skills", "learning"})
+_NOT_STEPS = frozenset({"skills", "learning", "telegram"})
 
 
 def _usable(registry: ToolRegistry, name: str) -> bool:
@@ -86,6 +87,7 @@ class SkillSet:
     skills: Skills
     teacher: SkillTeacher | None
     problems: list[str]
+    coach: SkillCoach
 
 
 async def build_skills(
@@ -143,7 +145,21 @@ async def build_skills(
     forget = teacher.forget if teacher is not None else None
     for tool in skill_tools(skills, check, words, catalog, forget):
         registry.register(tool)
-    return SkillSet(skills, teacher, problems)
+
+    def group_of(name: str) -> str | None:
+        tool = registry.get(name)
+        return tool.spec.group if tool is not None else None
+
+    coach = SkillCoach(
+        skills,
+        check=check,
+        group_of=group_of,
+        notify=notify,
+        teacher=teacher,
+        suggest=settings.suggest,
+        repair=settings.repair,
+    )
+    return SkillSet(skills, teacher, problems, coach)
 
 
 async def _move_to_vault(database: SqliteSkillStore, notes: VaultSkillStore) -> None:

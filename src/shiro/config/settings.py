@@ -314,6 +314,33 @@ class SkillsSettings(_Section):
     teacher_timeout_s: float = Field(default=240.0, ge=30, le=900)
     # Ação nova (código) que passar na conferência e nos testes vale sem perguntar.
     auto_activate: bool = False
+    # Depois de um pedido novo com vários passos, oferecer "guarda isso" (ADR-0029).
+    suggest: bool = True
+    # Habilidade que falhou: pedir o conserto a outra IA (só vale depois de aprovado).
+    repair: bool = True
+
+
+class TeamProject(_Section):
+    """Um projeto em que os agentes podem trabalhar, sempre numa cópia (git worktree)."""
+
+    path: str = Field(min_length=1)
+    check: str = ""  # comando que confere a mudança, ex.: "uv run pytest -q"
+
+
+class TeamSettings(_Section):
+    """Equipe de agentes em paralelo (ADR-0029)."""
+
+    enabled: bool = True
+    parallel: int = Field(default=2, ge=1, le=4)  # cada agente gasta a cota da assinatura
+    timeout_s: float = Field(default=1200.0, ge=60, le=7200)
+    projects: dict[str, TeamProject] = Field(default_factory=dict[str, TeamProject])
+
+
+class TelegramSettings(_Section):
+    """Conversa pelo Telegram: liga com 'shiro secrets set telegram' (ADR-0029)."""
+
+    enabled: bool = True
+    notices: bool = True  # avisos em segundo plano também vão para o celular
 
 
 class RetentionSettings(_Section):
@@ -426,6 +453,8 @@ class Settings(BaseSettings):
     activities: ActivitiesSettings = ActivitiesSettings()
     memory: MemorySettings = MemorySettings()
     skills: SkillsSettings = SkillsSettings()
+    team: TeamSettings = TeamSettings()
+    telegram: TelegramSettings = TelegramSettings()
     routines: dict[str, RoutineSettings] = Field(default_factory=dict[str, RoutineSettings])
     retention: RetentionSettings = RetentionSettings()
     api: ApiSettings = ApiSettings()

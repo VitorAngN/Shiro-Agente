@@ -5,6 +5,15 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 
 ## [Não lançado]
 
+### Adicionado (aprender com a prática, equipe e Telegram, ADR-0029)
+- "Guarda isso como X": depois de um pedido com vários passos, ela oferece guardar como habilidade.
+- Habilidade que falha: ela pede o conserto a outra IA e mostra os passos novos para aprovar.
+- "Monta uma equipe para X": agentes em paralelo para pesquisa e código. Código sai num ramo do git, a partir de uma cópia do projeto. "Como está a equipe" e "para a equipe".
+- Telegram: `shiro secrets set telegram` e "pareia o Telegram". Só o dono é atendido.
+
+### Corrigido
+- Avisos em segundo plano que chegavam enquanto ela falava ou ouvia não eram ditos; agora esperam a vez.
+
 ### Adicionado (fila de IAs e aprendizado, ADR-0028)
 - Fila da nuvem com troca por cota: Gemini, depois Claude Code (com o login da assinatura, sem chave) e, se incluído, Grok Build. Quem fica sem cota descansa e volta sozinho.
 - Habilidades como notas do Obsidian (`[skills] vault`): dá para ler e editar; a mudança vale no pedido seguinte.

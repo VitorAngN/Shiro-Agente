@@ -36,6 +36,11 @@ from shiro.application.registry import ToolRegistry
 from shiro.application.routines import ListRoutinesTool, Routine, RoutineRules, load_routines
 from shiro.application.scheduler import Scheduler
 from shiro.application.skills.learning import Ask, SkillTeacher, learning_rule
+from shiro.application.team.service import AgentTeam
+from shiro.application.team.tools import GROUP as TEAM_GROUP
+from shiro.application.team.tools import KEYWORDS as TEAM_KEYWORDS
+from shiro.application.team.tools import team_rule, team_tools
+from shiro.application.telegram.bridge import PairTelegramTool, TelegramBridge, telegram_rule
 from shiro.application.voice.dictation import Dictation
 from shiro.application.watch.service import Steps, Waits
 from shiro.application.watch.tools import wait_tools
@@ -47,6 +52,7 @@ from shiro.bootstrap.llm import (
     build_web_searcher,
 )
 from shiro.bootstrap.skills import build_skills, step_check
+from shiro.bootstrap.team import build_team
 from shiro.bootstrap.tools import (
     GATE_EXCEPTIONS,
     TOOL_GATES,
@@ -77,6 +83,8 @@ from shiro.infrastructure.persistence.memory import SqliteMemoryStore
 from shiro.infrastructure.persistence.skills import SqliteSkillStore
 from shiro.infrastructure.persistence.usage import SqliteUsageLedger
 from shiro.infrastructure.system.clock import SystemClock
+from shiro.infrastructure.system.secrets import get_api_key
+from shiro.infrastructure.system.telegram import OwnerFile, TelegramClient
 from shiro.infrastructure.tools.control import ReadAloudTool, ReadingMemory, screen_watcher
 from shiro.infrastructure.tools.files import AllowedFolders, Trash, file_tools
 from shiro.infrastructure.tools.system import PsutilProbe, SystemProbe
@@ -112,6 +120,8 @@ class App:
     waits: Waits | None = None
     teacher: SkillTeacher | None = None
     reading: ReadingMemory | None = None
+    team: AgentTeam | None = None
+    telegram: TelegramBridge | None = None
     routines: dict[str, Routine] = field(default_factory=dict[str, Routine])
     problems: list[str] = field(default_factory=list[str])
     """Avisos da montagem (rotina inválida etc.), para a CLI e a bandeja mostrarem."""
@@ -255,19 +265,45 @@ async def build_app(
     if desktop.control is not None and settings.policy.pc_control:
         for wait_tool in wait_tools(waits, step_check(registry)):
             registry.register(wait_tool)
+    ask = teacher or build_teacher(settings, SqliteUsageLedger(database))
     skill_set = await build_skills(
         settings.skills,
         registry=registry,
         database_store=SqliteSkillStore(database),
         clock=clock,
         data_dir=data_dir,
-        ask=teacher or build_teacher(settings, SqliteUsageLedger(database)),
+        ask=ask,
         notify=notify,
     )
     skills = skill_set.skills
     problems += skill_set.problems
     if skill_set.teacher is not None:
         closers.append(skill_set.teacher.aclose)
+    bus.subscribe(TurnFinished, skill_set.coach.on_turn)
+    team, team_problems = build_team(
+        settings, ask=ask, searcher=searcher, notify=notify, clock=clock, data_dir=data_dir
+    )
+    problems += team_problems
+    if team is not None:
+        for team_tool in team_tools(team):
+            registry.register(team_tool)
+        registry.gate(TEAM_GROUP, TEAM_KEYWORDS)
+        closers.append(team.aclose)
+    telegram: TelegramBridge | None = None
+    bot_key = get_api_key("telegram") if settings.telegram.enabled else None
+    if bot_key:
+        client = TelegramClient(bot_key)
+        telegram = TelegramBridge(client, OwnerFile(data_dir / "telegram.json"))
+        registry.register(PairTelegramTool(telegram))
+        registry.gate("telegram", ("telegram",))
+        closers += [client.aclose, telegram.aclose]  # fecham na ordem inversa
+        if settings.telegram.notices:
+            bridge = telegram
+
+            async def to_phone(event: BackgroundNotice) -> None:
+                await bridge.notify(event.text)
+
+            bus.subscribe(BackgroundNotice, to_phone)
     for group, keywords in TOOL_GATES.items():
         registry.gate(group, keywords)
     registry.except_phrases(GATE_EXCEPTIONS)
@@ -299,6 +335,9 @@ async def build_app(
             LearningRules(),
             *((OngoingReading(reading.recent),) if reading is not None else ()),
             *((learning_rule,) if skill_set.teacher is not None else ()),
+            skill_set.coach.save_rule,
+            *((team_rule,) if team is not None else ()),
+            *((telegram_rule,) if telegram is not None else ()),
             skills.match,
         ),
         expand=lessons.expand,
@@ -348,6 +387,8 @@ async def build_app(
         waits=waits,
         teacher=skill_set.teacher,
         reading=reading,
+        team=team,
+        telegram=telegram,
         routines=routines,
         problems=problems,
         _closers=closers,

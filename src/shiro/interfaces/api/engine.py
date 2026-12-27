@@ -348,9 +348,16 @@ class VoiceBox:
             }
         )
         del self.history[:-50]
-        if self._session is not None and not self._busy.locked():
-            async with self._busy:
-                await self._session.say(event.text)
+        if self._session is not None:
+            # Numa tarefa: o aviso pode nascer no meio de um turno, que segura a voz.
+            task = asyncio.get_running_loop().create_task(self._say_when_free(event.text))
+            self._asking.add(task)
+            task.add_done_callback(self._asking.discard)
+
+    async def _say_when_free(self, text: str) -> None:
+        async with self._busy:
+            if self._session is not None:
+                await self._session.say(text)
 
     # ------------------------------------------------------------ confirmação por voz
 
@@ -518,13 +525,19 @@ def engine_api(
         voice.activity.follow(app.bus)
         app.bus.subscribe(BackgroundNotice, voice.on_notice)
 
-    async def chat(text: str, device: Device) -> AgentResult:
+    async def run_from(text: str, who: str) -> AgentResult:
         async with turn:
-            log.info("pedido de %s", device.name)
+            log.info("pedido de %s", who)
             result = await app.agent.run_turn(text)
             if app.dictation is not None:
                 app.dictation.requested = False  # ditado só começa em pedido feito por voz
             return result
+
+    async def chat(text: str, device: Device) -> AgentResult:
+        return await run_from(text, device.name)
+
+    async def run_text(text: str) -> str:
+        return (await run_from(text, "telegram")).text
 
     def lessons() -> list[dict[str, str]]:
         return [{"trigger": x.trigger, "meaning": x.meaning} for x in app.lessons.lessons()]
@@ -544,6 +557,7 @@ def engine_api(
     )
     add_voice_routes(api, voice)
     api.state.voice = voice
+    api.state.run_text = run_text
     return api
 
 

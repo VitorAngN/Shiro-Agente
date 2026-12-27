@@ -158,6 +158,22 @@ folder = "Shiro"           # pasta criada dentro do cofre: Shiro/Skills e Shiro/
 teachers = ["claude_code", "gemini"]   # quem ensina, em ordem
 teacher_timeout_s = 240
 auto_activate = false      # true: código novo que passar nos testes vale sem perguntar
+suggest = true             # oferecer "guarda isso" depois de um pedido com vários passos (ADR-0029)
+repair = true              # pedir o conserto de uma habilidade que falhou (só vale aprovado)
+
+[team]                     # equipe de agentes em paralelo (ADR-0029)
+enabled = true
+parallel = 2               # agentes ao mesmo tempo; cada um gasta a cota da assinatura
+timeout_s = 1200
+
+# Projetos em que os agentes podem mexer, sempre numa cópia (git worktree) e num ramo novo:
+# [team.projects.meu_projeto]
+# path = "~/projetos/meu-projeto"
+# check = "uv run pytest -q"   # comando que confere a mudança
+
+[telegram]                 # liga com: uv run shiro secrets set telegram
+enabled = true
+notices = true             # avisos em segundo plano também vão para o celular
 
 [retention]
 messages_days = 90

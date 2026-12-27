@@ -168,6 +168,24 @@ class _TerminalProvider:
         raise NotImplementedError
 
 
+def claude_answer(done: Finished) -> tuple[str, Usage]:
+    """Texto e uso de um ``claude -p --output-format json``, ou o erro dele."""
+    data = _last_json(done.out)
+    if data is None:
+        raise _failure("Claude Code", done.err or done.out)
+    result = str(data.get("result") or "")
+    if data.get("is_error") or done.code != 0:
+        status = data.get("api_error_status")
+        raise _failure("Claude Code", f"{result} ({status})" if status else result or done.err)
+    usage = data.get("usage")
+    return result, Usage(
+        prompt_tokens=_tokens(
+            usage, "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"
+        ),
+        completion_tokens=_tokens(usage, "output_tokens"),
+    )
+
+
 class ClaudeCodeProvider(_TerminalProvider):
     """``claude -p``: usa os limites da assinatura do Claude."""
 
@@ -189,21 +207,7 @@ class ClaudeCodeProvider(_TerminalProvider):
         ]
         if self._model:
             command += ["--model", self._model]
-        done = await self._run(command, prompt, folder, self.timeout_s)
-        data = _last_json(done.out)
-        if data is None:
-            raise _failure("Claude Code", done.err or done.out)
-        result = str(data.get("result") or "")
-        if data.get("is_error") or done.code != 0:
-            status = data.get("api_error_status")
-            raise _failure("Claude Code", f"{result} ({status})" if status else result or done.err)
-        usage = data.get("usage")
-        return result, Usage(
-            prompt_tokens=_tokens(
-                usage, "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"
-            ),
-            completion_tokens=_tokens(usage, "output_tokens"),
-        )
+        return claude_answer(await self._run(command, prompt, folder, self.timeout_s))
 
 
 class GrokBuildProvider(_TerminalProvider):
