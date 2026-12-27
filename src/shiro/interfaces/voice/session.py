@@ -337,6 +337,8 @@ class VoiceSession:
         parts = sentences(for_speech(text))
         if not parts or self._muted:
             return False
+        if not self.recent_speech():
+            self._spoken = []
         self.phase = Phase.SPEAKING
         upcoming: asyncio.Task[Audio] | None = asyncio.create_task(self._tts.synthesize(parts[0]))
         try:

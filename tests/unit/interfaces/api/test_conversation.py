@@ -23,6 +23,7 @@ SPEECH = "Na linha sete a soma pode virar uma linha só. Quer que eu troque?"
         ("e se a lista vier vazia?", False, False, Move.ANSWER),
         ("e se a lista vier vazia?", False, True, Move.LATER),
         ("muda o nome para media", True, True, Move.LATER),
+        ("E como eu resolvo isso que falta?", True, True, Move.LATER),
         ("Para", True, True, Move.STOP),
         ("espera", False, False, Move.IGNORE),
         ("aceita", False, False, Move.ANSWER),

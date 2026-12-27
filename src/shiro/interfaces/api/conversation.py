@@ -29,7 +29,9 @@ class Move(Enum):
 
 def overlap(heard: str, speech: str) -> float:
     """Quanto do que o microfone ouviu está na fala dela (0 a 1)."""
-    words = normalize(heard).split()
+    every = normalize(heard).split()
+    # "e", "eu", "que" aparecem em qualquer frase: contam só as palavras com conteúdo.
+    words = [word for word in every if len(word) >= 4] or every
     if not words:
         return 0.0
     said = set(normalize(speech).split())
