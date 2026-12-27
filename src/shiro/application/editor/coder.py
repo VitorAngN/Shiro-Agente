@@ -42,10 +42,10 @@ RULES = (
 
 OPEN_RULES = (
     "\n\nConversa aberta: o microfone fica ligado e ele fala sem chamar você. Converse como "
-    "colega ao lado, em 1 ou 2 frases curtas: responda perguntas, reaja a ideias, lembre do que já foi dito e, quando "
-    "ajudar, faça uma pergunta curta. Pensamento em voz alta pede no máximo uma frase. Se a "
-    "frase claramente não era com você (outra pessoa, vídeo, jogo, texto sem sentido ou eco do "
-    'que você acabou de dizer), responda só {"ignore": true}.'
+    "colega ao lado, em 1 ou 2 frases curtas: responda perguntas, reaja a ideias, lembre do que "
+    "já foi dito e, quando ajudar, faça uma pergunta curta. Pensamento em voz alta pede no "
+    "máximo uma frase. Se a frase claramente não era com você (outra pessoa, vídeo, jogo, texto "
+    'sem sentido ou eco do que você acabou de dizer), responda só {"ignore": true}.'
 )
 
 COMMENT_RULES = (
